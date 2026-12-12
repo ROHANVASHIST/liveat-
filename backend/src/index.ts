@@ -1,14 +1,14 @@
 import 'dotenv/config';
+import './types/express';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import session from 'express-session';
-import passport from 'passport';
-import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
+import CryptoJS from 'crypto-js';
 import { messageService } from './services/messageService';
 import { pinService } from './services/pinService';
 import { blockService } from './services/blockService';
@@ -20,8 +20,7 @@ import { securityService } from './services/securityService';
 import { voiceLocationService } from './services/voiceLocationService';
 import { securityHeaders, sanitizeInput, parameterPollution, corsOptions, securityLogger, preventOpenRedirects } from './security/enhancedSecurity';
 import { rateLimiter } from './security/rateLimiter';
-import { authenticateJWT, checkAccountLockout } from './middleware/authMiddleware';
-import { tokenService } from './services/tokenService';
+import { checkAccountLockout } from './middleware/authMiddleware';
 import securityRoutes from './routes/securityRoutes';
 import { encryptionService } from './services/encryptionService';
 import { callService } from './services/callService';
@@ -70,8 +69,9 @@ app.use(preventOpenRedirects);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
-// Secure session configuration
-app.use(session({
+// Secure session configuration. The session is only a transport for the
+// identity verified by Supabase Auth; it is not a second auth system.
+const sessionMiddleware = session({
   secret: process.env.SESSION_SECRET || 'liveat-secret-key-change-in-production',
   name: 'concierge_session',
   resave: false,
@@ -83,10 +83,19 @@ app.use(session({
     sameSite: 'strict',
     maxAge: 24 * 60 * 60 * 1000,
   }
-}));
+});
+app.use(sessionMiddleware);
 
-app.use(passport.initialize());
-app.use(passport.session());
+// Hydrate req.user from the session. `isAuthenticated` is kept as a small
+// compatibility shim so existing route checks keep working.
+app.use((req, _res, next) => {
+  const sessionUser = (req.session as any)?.user;
+  if (sessionUser) {
+    (req as any).user = sessionUser;
+  }
+  (req as any).isAuthenticated = () => Boolean((req as any).user);
+  next();
+});
 
 // Apply rate limiting to all routes
 app.use(rateLimiter);
@@ -97,97 +106,9 @@ app.use('/api/security', securityRoutes);
 // Raw body parser for voice uploads (must be before regular body parsers)
 app.use('/api/upload/voice', express.raw({ type: 'audio/webm', limit: '10mb' }));
 
-passport.use(new GoogleStrategy({
-  clientID: process.env.GOOGLE_CLIENT_ID!,
-  clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-  callbackURL: process.env.GOOGLE_OAUTH_REDIRECT_URI!
-}, async (accessToken, refreshToken, profile, done) => {
-  try {
-    const email = profile.emails?.[0]?.value;
-    const name = profile.displayName;
-    const avatar = profile.photos?.[0]?.value;
-
-    const { data: existingUser, error: fetchError } = await supabase
-      .from('users')
-      .select('*')
-      .eq('google_id', profile.id)
-      .maybeSingle();
-
-    if (fetchError) {
-      console.error('Error fetching existing user:', fetchError);
-      return done(fetchError);
-    }
-
-    if (existingUser) {
-      return done(null, existingUser);
-    }
-
-    const { data: newUser, error: insertError } = await supabase
-      .from('users')
-      .insert({
-        google_id: profile.id,
-        email: email,
-        name: name,
-        avatar: avatar,
-      })
-      .select()
-      .maybeSingle();
-
-    if (insertError) {
-      console.error('Error inserting new google user:', insertError);
-      return done(insertError);
-    }
-
-    return done(null, newUser);
-  } catch (error) {
-    console.error('Google Auth Strategy Error:', error);
-    return done(error as Error);
-  }
-}));
-
-passport.serializeUser((user: any, done) => {
-  done(null, user.id);
-});
-
-passport.deserializeUser(async (id: string, done) => {
-  try {
-    const { data: user, error } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
-    
-    if (error) {
-       console.error('Error in deserializeUser:', error);
-       return done(error);
-    }
-    done(null, user);
-  } catch (error) {
-    console.error('Catch in deserializeUser:', error);
-    done(error);
-  }
-});
-
-app.get('/api/auth/google', passport.authenticate('google', {
-  scope: ['profile', 'email'],
-  prompt: 'select_account'
-}));
-
-app.get('/api/google/auth/callback',
-  passport.authenticate('google', { 
-    failureRedirect: '/api/auth/failure',
-    session: true 
-  }),
-  (req, res) => {
-    const frontendUrl = process.env.FRONTEND_URL || `http://${req.hostname}:5173`;
-    res.redirect(`${frontendUrl}?auth=success`);
-  }
-);
-
-app.get('/api/auth/failure', (req, res) => {
-  const frontendUrl = process.env.FRONTEND_URL || `http://${req.hostname}:5173`;
-  res.redirect(`${frontendUrl}?auth=error`);
-});
+// Google OAuth is handled by Supabase Auth on the client
+// (supabase.auth.signInWithOAuth) and bridged to this session by
+// POST /api/auth/session.
 
 app.get('/api/auth/user', (req, res) => {
   if (req.isAuthenticated()) {
@@ -214,16 +135,73 @@ app.patch('/api/auth/user', async (req, res) => {
       .single();
 
     if (error) throw error;
-    res.json(data);
+    (req.session as any).user = { ...(req.session as any).user, ...data };
+    req.session.save(() => res.json(data));
   } catch (error) {
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  req.logout(() => {
+  req.session.destroy(() => {
+    res.clearCookie('concierge_session');
     res.json({ success: true });
   });
+});
+
+// Exchange a Supabase access token (from the browser client) for a server
+// session. This is the single bridge between Supabase Auth and the app.
+app.post('/api/auth/session', async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7)
+      : req.body?.accessToken;
+
+    if (!token) {
+      return res.status(401).json({ error: 'Missing access token' });
+    }
+
+    const { data: { user: supaUser }, error: verifyError } = await supabaseAuth.auth.getUser(token);
+    if (verifyError || !supaUser) {
+      return res.status(401).json({ error: 'Invalid or expired token' });
+    }
+
+    let { data: user } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', supaUser.id)
+      .maybeSingle();
+
+    if (!user) {
+      const { data: created, error: createError } = await supabase
+        .from('users')
+        .insert({
+          id: supaUser.id,
+          email: supaUser.email,
+          name: supaUser.user_metadata?.name || supaUser.email?.split('@')[0] || 'User',
+          avatar: supaUser.user_metadata?.avatar_url || supaUser.user_metadata?.picture || null,
+        })
+        .select()
+        .single();
+      if (createError) {
+        console.error('Failed to create user from Supabase session:', createError);
+        return res.status(500).json({ error: 'Failed to create user' });
+      }
+      user = created;
+    }
+
+    (req.session as any).user = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      avatar: user.avatar,
+    };
+    req.session.save(() => res.json(user));
+  } catch (error) {
+    console.error('Auth session bridge error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
 });
 
 app.post('/api/auth/signup', async (req, res) => {
@@ -263,13 +241,8 @@ app.post('/api/auth/signup', async (req, res) => {
 
     const userData = { id: data.user?.id, email: email, name: name, avatar: null };
 
-    return req.login(userData, (loginErr) => {
-      if (loginErr) {
-        console.error('Login error after signup:', loginErr);
-        return res.status(500).json({ error: 'Failed to establish session' });
-      }
-      return res.json(userData);
-    });
+    (req.session as any).user = userData;
+    return req.session.save(() => res.json(userData));
   } catch (error) {
     console.error('Unexpected error in signup route:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -353,73 +326,15 @@ app.post('/api/auth/signin', checkAccountLockout, async (req, res) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     await clearFailedLoginAttempts(email, ip);
 
-    return new Promise<void>((resolve, reject) => {
-      req.login(user, (loginErr) => {
-        if (loginErr) {
-          console.error('Login error after signin:', loginErr);
-          res.status(500).json({ error: 'Failed to establish session' });
-          return reject(new Error('Login failed'));
-        }
+    return new Promise<void>((resolve) => {
+      (req.session as any).user = { id: user.id, name: user.name, email: user.email, avatar: user.avatar };
+      req.session.save(() => {
         res.json(user);
-        return resolve();
+        resolve();
       });
     });
   } catch (error) {
     console.error('Unexpected error in signin route:', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// ============================================
-// AUTH UNIFICATION: JWT Bridge - Converts JWT auth to session auth
-// ============================================
-app.post('/api/auth/jwt-bridge', async (req, res) => {
-  try {
-    // Get JWT from Authorization header
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'No JWT token provided' });
-    }
-
-    const token = authHeader.substring(7);
-    const payload = tokenService.verifyAccessToken(token);
-    
-    if (!payload) {
-      return res.status(401).json({ error: 'Invalid or expired JWT token' });
-    }
-
-    // Fetch user and establish session
-    const { data: user } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', payload.userId)
-      .single();
-
-    if (!user) {
-      return res.status(401).json({ error: 'User not found' });
-    }
-
-    // Log the event before establishing session
-    try {
-      await supabase
-        .from('security_audit_log')
-        .insert({
-          user_id: user.id,
-          event_type: 'AUTH_BRIDGE_JWT_TO_SESSION',
-          success: true,
-          ip_address: req.ip,
-          user_agent: req.headers['user-agent'],
-        });
-    } catch (err) {
-      console.error('Failed to log auth bridge:', err);
-    }
-    req.login(user, (loginErr) => {
-      if (loginErr) {
-        return res.status(500).json({ error: 'Failed to establish session' });
-      }
-      res.json({ success: true, user });
-    });
-  } catch (error) {
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -453,12 +368,8 @@ app.post('/api/auth/verify-mfa-login', async (req, res) => {
       return res.status(401).json({ error: 'User not found' });
     }
 
-    req.login(user, (loginErr) => {
-      if (loginErr) {
-        return res.status(500).json({ error: 'Failed to establish session' });
-      }
-      res.json(user);
-    });
+    (req.session as any).user = { id: user.id, name: user.name, email: user.email, avatar: user.avatar };
+    req.session.save(() => res.json(user));
   } catch (error) {
     res.status(500).json({ error: 'Internal server error' });
   }
@@ -1894,6 +1805,9 @@ app.patch('/api/media/settings', async (req, res) => {
 // MAINTENANCE ENDPOINTS
 // ============================================
 app.post('/api/admin/cleanup/locations', async (req, res) => {
+  if (!req.isAuthenticated()) {
+    return res.status(401).json({ error: 'Not authenticated' });
+  }
   try {
     await voiceLocationService.cleanupExpiredLocations();
     res.json({ success: true });
@@ -1903,6 +1817,9 @@ app.post('/api/admin/cleanup/locations', async (req, res) => {
 });
 
 app.post('/api/admin/cleanup/messages', async (req, res) => {
+  if (!req.isAuthenticated()) {
+    return res.status(401).json({ error: 'Not authenticated' });
+  }
   try {
     await voiceLocationService.cleanupOldMessages();
     await securityService.runAutoDeleteCleanup();
@@ -1949,6 +1866,18 @@ wss.on('connection', (ws, req) => {
   const clientIP = req.socket.remoteAddress || 'unknown';
   console.log('New WebSocket connection:', clientId, 'from', clientIP);
 
+  // Resolve identity from the session cookie established by /api/auth/session.
+  let sessionIdentity: { id: string; name: string } | null = null;
+  sessionMiddleware(req as any, {} as any, () => {
+    const sessionUser = ((req as any).session)?.user;
+    if (sessionUser?.id) {
+      sessionIdentity = {
+        id: sessionUser.id,
+        name: sessionUser.name || sessionUser.email || 'User',
+      };
+    }
+  });
+
   ws.on('message', async (data) => {
     const now = Date.now();
     let rateRecord = wsRateLimitMap.get(clientIP);
@@ -1979,36 +1908,59 @@ wss.on('connection', (ws, req) => {
     }
     
     if (message.type === 'join') {
-      const token = message.token;
-      if (token) {
-        const payload = tokenService.verifyAccessToken(token);
-        if (!payload) {
+      let identity: { id: string; name: string; authenticated: boolean } | null = null;
+
+      if (sessionIdentity) {
+        identity = { ...(sessionIdentity as { id: string; name: string }), authenticated: true };
+      } else if (message.token) {
+        const { data: { user: supaUser }, error: tokenError } = await supabaseAuth.auth.getUser(message.token);
+        if (tokenError || !supaUser) {
           ws.send(JSON.stringify({ type: 'error', error: 'Invalid or expired token' }));
           return;
         }
-
-        if (payload.userId !== message.userId) {
-          ws.send(JSON.stringify({ type: 'error', error: 'User ID mismatch with token' }));
-          return;
-        }
+        identity = {
+          id: supaUser.id,
+          name: supaUser.user_metadata?.name || supaUser.email?.split('@')[0] || 'User',
+          authenticated: true,
+        };
       }
 
+      // Anonymous visitors keep the guest flow, but may only claim a reserved
+      // `guest_` identity. Anything else is replaced by the server.
+      if (!identity) {
+        const requestedId = typeof message.userId === 'string' && message.userId.startsWith('guest_')
+          ? message.userId.slice(0, 80)
+          : `guest_${crypto.randomUUID()}`;
+        identity = {
+          id: requestedId,
+          name: String(message.userName || 'Guest').slice(0, 40) || 'Guest',
+          authenticated: false,
+        };
+        ws.send(JSON.stringify({
+          type: 'identity_assigned',
+          userId: identity.id,
+          userName: identity.name,
+        }));
+      }
+
+      const joinedRoomId = message.roomId || 'general';
       clients.set(clientId, { 
-        id: message.userId, 
-        name: message.userName, 
+        id: identity.id, 
+        name: identity.name, 
         ws,
-        authenticated: true,
+        authenticated: identity.authenticated,
+        roomId: joinedRoomId,
         joinedAt: new Date(),
         messageCount: 0,
         lastMessageTime: now,
       });
-      console.log(`Client ${message.userId} joined as ${message.userName} on connection ${clientId}`);
+      console.log(`Client ${identity.id} joined as ${identity.name} on connection ${clientId}`);
       
       try {
         await supabase
           .from('security_audit_log')
           .insert({
-            user_id: message.userId,
+            user_id: identity.id,
             event_type: 'WEBSOCKET_CONNECT',
             success: true,
             ip_address: clientIP,
@@ -2026,20 +1978,36 @@ wss.on('connection', (ws, req) => {
       
       broadcastToAll({
         type: 'user_joined',
-        userId: message.userId,
-        userName: message.userName,
+        userId: identity.id,
+        userName: identity.name,
         timestamp: new Date().toISOString(),
       });
 
       broadcastOnlineUsers();
+
+      // Acknowledge the join so the client can safely request state afterwards.
+      ws.send(JSON.stringify({ type: 'joined', roomId: joinedRoomId }));
     } else if (message.type === 'message') {
       const client = clients.get(clientId);
-      if (!client || !client.authenticated) {
-        ws.send(JSON.stringify({ type: 'error', error: 'Authentication required' }));
+      if (!client) {
+        ws.send(JSON.stringify({ type: 'error', error: 'Join a room first' }));
         return;
       }
       client.messageCount++;
       client.lastMessageTime = now;
+
+      if (!message.roomId) {
+        ws.send(JSON.stringify({ type: 'error', error: 'roomId is required' }));
+        return;
+      }
+      if (typeof message.content === 'string' && message.content.length > 20000) {
+        ws.send(JSON.stringify({ type: 'error', error: 'Message too long' }));
+        return;
+      }
+
+      // Identity always comes from the joined connection, never from the payload.
+      const senderId = client.id;
+      const senderName = client.name;
       
       let mediaUrl = message.mediaUrl;
       let mediaStoragePath: string | null = null;

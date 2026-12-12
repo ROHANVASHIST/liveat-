@@ -408,6 +408,22 @@ function App() {
   }, [loadData]);
 
   useEffect(() => {
+    const bridgeSession = async (accessToken?: string) => {
+      if (!accessToken) return;
+      try {
+        await fetch(`${API_BASE_URL}/api/auth/session`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          credentials: 'include',
+        });
+      } catch (err) {
+        console.error('Failed to bridge Supabase session:', err);
+      }
+    };
+
     const checkSupabaseSession = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user) {
@@ -416,6 +432,7 @@ function App() {
         setCurrentUserId(session.user.id);
         setCurrentUserAvatar(session.user.user_metadata?.avatar_url || '');
         setIsConnected(true);
+        await bridgeSession(session.access_token);
       }
     };
 
@@ -463,6 +480,7 @@ function App() {
         setCurrentUserId(session.user.id);
         setCurrentUserAvatar(session.user.user_metadata?.avatar_url || '');
         setIsConnected(true);
+        bridgeSession(session.access_token);
       }
     });
 
@@ -498,23 +516,16 @@ function App() {
     setConnectionStatus('connecting');
     const socket = new WebSocket(wsUrl);
 
-    socket.onopen = () => {
+    socket.onopen = async () => {
       setConnectionStatus('connected');
       reconnectAttemptRef.current = 0;
+      const { data: { session } } = await supabase.auth.getSession();
       socket.send(JSON.stringify({
         type: 'join',
         userId: currentUserId || currentUser,
         userName: currentUser,
         roomId: activeRoomId,
-      }));
-
-      socket.send(JSON.stringify({
-        type: 'load_messages',
-        roomId: activeRoomId,
-      }));
-
-      socket.send(JSON.stringify({
-        type: 'load_status',
+        token: session?.access_token,
       }));
     };
 
@@ -1213,8 +1224,11 @@ function App() {
     }
   };
 
-  const handleGoogleLogin = () => {
-    window.location.href = `${API_BASE_URL}/api/auth/google`;
+  const handleGoogleLogin = async () => {
+    await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    });
   };
 
   const handleEmailAuth = async (email: string, password: string, name: string, isSignup: boolean) => {
