@@ -102,7 +102,7 @@ function urlBase64ToUint8Array(base64String: string) {
 function App() {
   const [currentUser, setCurrentUser] = useState('');
   const [currentUserEmail, setCurrentUserEmail] = useState('');
-  const [currentUserId, setCurrentUserId] = useState('');
+  const [currentUserId, setCurrentUserId] = useState(() => `guest_${crypto.randomUUID()}`);
   const [currentUserAvatar, setCurrentUserAvatar] = useState('');
   const [activeNav, setActiveNav] = useState('messages');
   const [currentMessage, setCurrentMessage] = useState('');
@@ -532,6 +532,24 @@ function App() {
       const data = JSON.parse(event.data);
 
       switch (data.type) {
+        case 'identity_assigned':
+          // The server owns the identity of anonymous visitors.
+          setCurrentUserId(prev => prev || data.userId);
+          break;
+        case 'joined':
+          // The connection is registered server-side; now it is safe to request state.
+          socket.send(JSON.stringify({ type: 'load_messages', roomId: data.roomId || activeRoomId }));
+          socket.send(JSON.stringify({ type: 'load_status' }));
+          socket.send(JSON.stringify({ type: 'init:saved' }));
+          socket.send(JSON.stringify({ type: 'init:pinned' }));
+          socket.send(JSON.stringify({ type: 'init:status' }));
+          break;
+        case 'message:unread':
+          setRoomUnreadCounts(prev => ({
+            ...prev,
+            [data.roomId || 'unknown']: (prev[data.roomId || 'unknown'] || 0) + 1,
+          }));
+          break;
         case 'message':
           const isThreadMsg = data.threadId;
           if (isThreadMsg && threadParentMessage) {
@@ -755,13 +773,6 @@ function App() {
     };
 
     setWs(socket);
-
-    // Request initial state for new features
-    if (socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'init:saved' }));
-      socket.send(JSON.stringify({ type: 'init:pinned' }));
-      socket.send(JSON.stringify({ type: 'init:status' }));
-    }
 
     return () => {
       socket.close();

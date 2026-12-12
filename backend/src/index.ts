@@ -1879,6 +1879,7 @@ interface Client {
   name: string;
   ws: WebSocket;
   authenticated: boolean;
+  roomId: string;
   joinedAt: Date;
   messageCount: number;
   lastMessageTime: number;
@@ -2091,8 +2092,8 @@ wss.on('connection', (ws, req) => {
       let savedMessage: any = null;
       try {
         const insertData: any = {
-          sender_id: message.senderId,
-          sender_name: message.senderName,
+          sender_id: senderId,
+          sender_name: senderName,
           content: message.content,
           room_id: message.roomId,
           message_type: message.msgType || 'text',
@@ -2114,11 +2115,11 @@ wss.on('connection', (ws, req) => {
       }
 
       const msgType = message.msgType || 'text';
-      broadcastToAll({
+      sendToRoom(message.roomId, {
         type: 'message',
         id: savedMessage?.id || Date.now().toString(),
-        senderId: message.senderId,
-        senderName: message.senderName,
+        senderId: senderId,
+        senderName: senderName,
         content: message.content,
         timestamp: savedMessage?.created_at || new Date().toISOString(),
         expiresAt: savedMessage?.expires_at || expiresAt.toISOString(),
@@ -2127,11 +2128,14 @@ wss.on('connection', (ws, req) => {
         replyTo: replyTo,
         isForwarded: message.isForwarded || false,
       });
+      notifyUnread(message.roomId, senderId, senderName);
     } else if (message.type === 'read_receipt') {
-      broadcastToAll({
+      const client = clients.get(clientId);
+      if (!client) return;
+      sendToRoom(client.roomId, {
         type: 'read_receipt',
         messageId: message.messageId,
-        userId: message.userId,
+        userId: client.id,
         timestamp: new Date().toISOString(),
       });
     } else if (message.type === 'typing') {
@@ -2166,6 +2170,9 @@ wss.on('connection', (ws, req) => {
         roomType: message.roomType || 'public',
       });
     } else if (message.type === 'load_messages') {
+      const client = clients.get(clientId);
+      if (!client) return;
+      const roomId = client.roomId;
       let messages: any[] = [];
       try {
         const sevenDaysAgo = new Date();
@@ -2174,7 +2181,7 @@ wss.on('connection', (ws, req) => {
         const { data: msgs } = await supabase
           .from('messages')
           .select('*')
-          .eq('room_id', message.roomId)
+          .eq('room_id', roomId)
           .gte('created_at', sevenDaysAgo.toISOString())
           .order('created_at', { ascending: true })
           .limit(200);
@@ -2199,6 +2206,51 @@ wss.on('connection', (ws, req) => {
             id: msg.reply_to_msg_id,
           } : null,
         })),
+        hasMore: messages.length >= 200,
+      }));
+    } else if (message.type === 'load_more') {
+      const client = clients.get(clientId);
+      if (!client) return;
+      // Keyset pagination: fetch the page of messages older than `before`.
+      const limit = Math.min(Math.max(parseInt(message.limit, 10) || 50, 1), 100);
+      let older: any[] = [];
+      let hasMore = false;
+      try {
+        let query = supabase
+          .from('messages')
+          .select('*')
+          .eq('room_id', client.roomId)
+          .order('created_at', { ascending: false })
+          .limit(limit + 1);
+        if (message.before) {
+          query = query.lt('created_at', message.before);
+        }
+        const { data: rows } = await query;
+        if (rows) {
+          hasMore = rows.length > limit;
+          older = rows.slice(0, limit).reverse();
+        }
+      } catch (e) {
+        // messages table might not exist
+      }
+
+      migrateLegacyMessages(older);
+      ws.send(JSON.stringify({
+        type: 'load_more',
+        messages: older.map((msg: any) => ({
+          id: msg.id,
+          senderId: msg.sender_id,
+          senderName: msg.sender_name,
+          content: decryptLegacyContent(msg.content),
+          timestamp: msg.created_at,
+          expiresAt: msg.expires_at,
+          msgType: msg.message_type,
+          mediaUrl: msg.media_url,
+          replyTo: msg.reply_to_msg_id ? {
+            id: msg.reply_to_msg_id,
+          } : null,
+        })),
+        hasMore,
       }));
     } else if (message.type === 'load_status') {
       let status: any[] = [];
@@ -2218,11 +2270,13 @@ wss.on('connection', (ws, req) => {
         status: status,
       }));
     } else if (message.type === 'reaction') {
-      broadcastToAll({
+      const client = clients.get(clientId);
+      if (!client) return;
+      sendToRoom(client.roomId, {
         type: 'reaction',
         messageId: message.messageId,
         emoji: message.emoji,
-        userId: message.userId,
+        userId: client.id,
         timestamp: new Date().toISOString(),
       });
     } else if (message.type === 'typing:start') {
@@ -2551,6 +2605,33 @@ function getOnlineUsers(): { id: string; name: string }[] {
     }
   });
   return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
+}
+
+// Deliver a payload to every connection currently joined to a room.
+function sendToRoom(roomId: string, data: object) {
+  const message = JSON.stringify(data);
+  clients.forEach((c) => {
+    if (c.roomId === roomId && c.ws.readyState === WebSocket.OPEN) {
+      c.ws.send(message);
+    }
+  });
+}
+
+// Tell connections outside a room that there is new activity, without leaking
+// the message content to them.
+function notifyUnread(roomId: string, senderId: string, senderName: string) {
+  const message = JSON.stringify({
+    type: 'message:unread',
+    roomId,
+    senderId,
+    senderName,
+    timestamp: new Date().toISOString(),
+  });
+  clients.forEach((c) => {
+    if (c.roomId !== roomId && c.id !== senderId && c.ws.readyState === WebSocket.OPEN) {
+      c.ws.send(message);
+    }
+  });
 }
 
 function broadcastUserCount() {
