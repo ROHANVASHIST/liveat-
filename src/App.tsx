@@ -14,7 +14,6 @@ import { createClient } from '@supabase/supabase-js';
 import { cn } from './lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar';
 import { polishText, summarizeChat, generateAIResponse } from './lib/ai';
-import { encryptMessage, decryptMessage } from './lib/encryption';
 import { CallUI, useCallTimer } from './components/ui/chat/call-ui';
 import { useAgora } from './lib/agora';
 import { StatusViewer } from './components/ui/chat/status-viewer';
@@ -540,7 +539,7 @@ function App() {
               id: data.id,
               senderId: data.senderId,
               senderName: data.senderName,
-              content: decryptMessage(data.content),
+              content: data.content,
               timestamp: new Date(data.timestamp),
               isSelf: data.senderId === (currentUserId || currentUser),
               type: 'text',
@@ -551,7 +550,7 @@ function App() {
             id: data.id,
             senderId: data.senderId,
             senderName: data.senderName,
-            content: decryptMessage(data.content),
+            content: data.content,
             timestamp: new Date(data.timestamp),
             isSelf: data.senderId === (currentUserId || currentUser),
             type: data.msgType as 'text' | 'image' | 'file',
@@ -571,7 +570,7 @@ function App() {
             setTimeout(() => {
               socket.send(JSON.stringify({
                 type: 'message',
-                content: encryptMessage(autoReplyMessage),
+                content: autoReplyMessage,
                 senderId: currentUserId || currentUser,
                 senderName: currentUser,
                 roomId: data.roomId || activeRoomId,
@@ -585,7 +584,7 @@ function App() {
             id: msg.id,
             senderId: msg.senderId,
             senderName: msg.senderName,
-            content: decryptMessage(msg.content),
+            content: msg.content,
             timestamp: new Date(msg.timestamp),
             isSelf: msg.senderId === (currentUserId || currentUser),
             type: msg.msgType as 'text' | 'image' | 'file',
@@ -601,7 +600,7 @@ function App() {
               id: msg.id,
               senderId: msg.senderId,
               senderName: msg.senderName,
-              content: decryptMessage(msg.content),
+              content: msg.content,
               timestamp: new Date(msg.timestamp),
               isSelf: msg.senderId === (currentUserId || currentUser),
               type: msg.msgType as 'text' | 'image' | 'file',
@@ -833,7 +832,7 @@ function App() {
     if (!isAINode) {
       const msgPayload = {
         type: 'message' as const,
-        content: encryptMessage(content),
+        content: content,
         senderId: currentUserId || currentUser,
         senderName: currentUser,
         roomId: activeRoomId,
@@ -1140,7 +1139,7 @@ function App() {
     const threadId = threadParentMessage.id;
     ws.send(JSON.stringify({
       type: 'message',
-      content: encryptMessage(content),
+      content: content,
       senderId: currentUserId || currentUser,
       senderName: currentUser,
       roomId: activeRoomId,
@@ -1356,7 +1355,7 @@ function App() {
     if (!currentUser) return;
     const msgPayload = {
       type: 'message' as const,
-      content: encryptMessage(''),
+      content: '',
       senderId: currentUserId || currentUser,
       senderName: currentUser,
       roomId: activeRoomId,
@@ -1660,7 +1659,7 @@ function App() {
               : r.id;
             ws.send(JSON.stringify({
               type: 'message',
-              content: encryptMessage(forwardMessage.content),
+              content: forwardMessage.content,
               senderId: currentUserId || currentUser,
               senderName: currentUser,
               roomId: targetRoomId,
@@ -1782,7 +1781,7 @@ function App() {
           if (user) {
             const msgPayload = {
               type: 'message' as const,
-              content: encryptMessage(`👤 Contact: ${user.name} (${user.email || 'no email'})`),
+              content: `👤 Contact: ${user.name} (${user.email || 'no email'})`,
               senderId: currentUserId || currentUser,
               senderName: currentUser,
               roomId: activeRoomId,

@@ -58,6 +58,39 @@ const supabase = createClient(
   process.env.SUPABASE_SECRET_KEY!
 );
 
+// --- Legacy message migration ---------------------------------------------
+// Messages created before the client-side AES layer was removed are stored as
+// CryptoJS ciphertext. The server decrypts them on read and rewrites the row as
+// plaintext. Remove this fallback once the migration has run.
+const LEGACY_MESSAGE_KEY =
+  process.env.LEGACY_MESSAGE_KEY || 'Concierge-Core-Secure-V1-Protocol-Key-7749';
+
+function decryptLegacyContent(content: string): string {
+  if (!content || !content.startsWith('U2FsdGVkX1')) return content;
+  try {
+    const text = CryptoJS.AES.decrypt(content, LEGACY_MESSAGE_KEY).toString(CryptoJS.enc.Utf8);
+    return text || content;
+  } catch {
+    return content;
+  }
+}
+
+function migrateLegacyMessages(rows: any[]) {
+  rows
+    .filter((row) => typeof row.content === 'string' && row.content.startsWith('U2FsdGVkX1'))
+    .forEach((row) => {
+      const plain = decryptLegacyContent(row.content);
+      if (plain === row.content) return;
+      (async () => {
+        const { error } = await supabase
+          .from('messages')
+          .update({ content: plain })
+          .eq('id', row.id);
+        if (error) console.warn('Legacy message migration failed for', row.id, error.message);
+      })();
+    });
+}
+
 // Apply security middleware
 app.use(securityHeaders);
 app.use(cors(corsOptions));
@@ -2150,13 +2183,14 @@ wss.on('connection', (ws, req) => {
         // messages table might not exist
       }
 
+      migrateLegacyMessages(messages);
       ws.send(JSON.stringify({
         type: 'message_history',
         messages: messages.map((msg: any) => ({
           id: msg.id,
           senderId: msg.sender_id,
           senderName: msg.sender_name,
-          content: msg.content,
+          content: decryptLegacyContent(msg.content),
           timestamp: msg.created_at,
           expiresAt: msg.expires_at,
           msgType: msg.message_type,

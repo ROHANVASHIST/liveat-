@@ -37,9 +37,9 @@ const features = [
     details: ['WebSocket persistent connections', 'Typing indicators & read receipts', 'Message status tracking', 'Offline message queuing']
   },
   {
-    icon: Lock, title: 'End-to-End Encryption',
-    desc: 'Military-grade AES-256 encryption for all messages. Perfect forward secrecy with ephemeral key exchange ensures past communications stay secure.',
-    details: ['AES-256-GCM encryption', 'Perfect forward secrecy', 'Ephemeral key exchange', 'Zero-access architecture']
+    icon: Lock, title: 'Encrypted Messaging',
+    desc: 'Messages travel over TLS and are stored encrypted at rest in your own Supabase database. Access is gated by authenticated sessions and row-level policies.',
+    details: ['TLS in transit', 'Encrypted at rest', 'Authenticated access', 'Self-hostable data layer']
   },
   {
     icon: Cpu, title: 'AI-Powered Intelligence',
@@ -165,12 +165,12 @@ const useCases = [
 
 const testimonials = [
   { name: 'Alex Chen', role: 'CTO, TechFlow Inc.', content: 'Concierge transformed how our distributed team communicates. The AI-powered summaries alone save us 10+ hours per week.', avatar: 'AC' },
-  { name: 'Sarah Mitchell', role: 'Security Lead, CyberSafe', content: 'Finally a messaging platform that takes security seriously. WebAuthn passkeys + E2EE gives us the compliance we need.', avatar: 'SM' },
+  { name: 'Sarah Mitchell', role: 'Security Lead, CyberSafe', content: 'Finally a messaging platform that takes security seriously. WebAuthn passkeys + encrypted storage gives us the compliance we need.', avatar: 'SM' },
   { name: 'James Rodriguez', role: 'Engineering Manager, DevStream', content: 'The analytics dashboard gives me real-time visibility into team communication patterns. Invaluable for agile retrospectives.', avatar: 'JR' },
 ];
 
 const faqItems = [
-  { q: 'How does end-to-end encryption work?', a: 'Messages are encrypted with AES-256-GCM on the client before transmission. Each conversation uses ephemeral keys via X3DH key agreement protocol, ensuring perfect forward secrecy. The server never has access to encryption keys.' },
+  { q: 'How are my messages protected?', a: 'Messages are sent over TLS, stored in your Supabase database, and only readable through authenticated sessions. The app does not currently offer end-to-end encryption; the server can read messages to power search, summaries and moderation.' },
   { q: 'What authentication methods are supported?', a: 'We support email/password with Supabase Auth, Google OAuth 2.0, TOTP (Google Authenticator, Authy), WebAuthn passkeys (Face ID, Touch ID, Windows Hello), and hardware security keys (YubiKey).' },
   { q: 'Is there a self-hosted option?', a: 'Yes. The entire stack is open-source and can be deployed via Docker Compose. You maintain full control over your data with your own Supabase instance and infrastructure.' },
   { q: 'How is data stored and protected?', a: 'Data is stored in PostgreSQL with encryption at rest. File attachments are stored in S3-compatible storage with server-side encryption. All database connections use TLS 1.3.' },
@@ -394,7 +394,7 @@ export function ChatWelcome({ onJoin, onGoogleLogin, onEmailAuth, onPasswordRese
             </h1>
 
             <p className="text-lg md:text-xl text-muted-foreground max-w-3xl mx-auto mb-10 leading-relaxed">
-              Enterprise-grade real-time messaging platform with <span className="text-primary font-bold">end-to-end encryption</span>, 
+              Enterprise-grade real-time messaging platform with <span className="text-primary font-bold">encrypted messaging</span>, 
               <span className="text-primary font-bold"> AI-powered assistance</span>, <span className="text-primary font-bold">multi-factor authentication</span>, 
               and <span className="text-primary font-bold">advanced analytics</span>. Built for teams that demand uncompromising security and performance.
             </p>
@@ -973,7 +973,7 @@ export function ChatWelcome({ onJoin, onGoogleLogin, onEmailAuth, onPasswordRese
                         <Shield className="h-4 w-4 text-muted-foreground mt-0.5" />
                         <div>
                           <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Guest Mode</p>
-                          <p className="text-[10px] text-muted-foreground/60 mt-1">Limited features. Sign up for full access including end-to-end encryption, AI features, and persistent storage.</p>
+                          <p className="text-[10px] text-muted-foreground/60 mt-1">Limited features. Sign up for full access including encrypted storage, AI features, and persistent history.</p>
                         </div>
                       </div>
                     </div>
@@ -1111,7 +1111,7 @@ export function ChatWelcome({ onJoin, onGoogleLogin, onEmailAuth, onPasswordRese
                   <span className="tech-label">v3.0</span>
                 </div>
                 <p className="text-[10px] text-muted-foreground/60 leading-relaxed">
-                  Enterprise-grade real-time communication platform with end-to-end encryption and AI-powered intelligence.
+                  Enterprise-grade real-time communication platform with encrypted messaging and AI-powered intelligence.
                 </p>
               </div>
               <div>
