@@ -68,6 +68,27 @@ interface ChatRoom {
   type: 'public' | 'private' | 'direct';
 }
 
+type QueuedMessage = {
+  content: string;
+  senderId: string;
+  senderName: string;
+  roomId: string;
+  msgType: string;
+  mediaUrl?: string;
+  replyTo?: any;
+  threadId?: string;
+};
+
+const MESSAGE_QUEUE_KEY = 'message-queue';
+
+function loadQueuedMessages(): QueuedMessage[] {
+  try {
+    return JSON.parse(localStorage.getItem(MESSAGE_QUEUE_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
 function urlBase64ToUint8Array(base64String: string) {
   const padding = '='.repeat((4 - base64String.length % 4) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -169,9 +190,9 @@ function App() {
     catch { return {}; }
   });
 
-  // Offline message queue
-  const messageQueueRef = useRef<{ content: string; senderId: string; senderName: string; roomId: string; msgType: string; mediaUrl?: string; replyTo?: any; threadId?: string }[]>([]);
-  const [queuedCount, setQueuedCount] = useState(0);
+  // Offline message queue (persisted so messages survive a reload)
+  const messageQueueRef = useRef<QueuedMessage[]>(loadQueuedMessages());
+  const [queuedCount, setQueuedCount] = useState(() => messageQueueRef.current.length);
 
   // Pagination state
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
@@ -183,6 +204,7 @@ function App() {
       const queue = [...messageQueueRef.current];
       messageQueueRef.current = [];
       setQueuedCount(0);
+      localStorage.removeItem(MESSAGE_QUEUE_KEY);
       queue.forEach(msg => {
         ws.send(JSON.stringify({ type: 'message', ...msg }));
       });
@@ -453,6 +475,9 @@ function App() {
     try {
       await supabase.auth.signOut();
       await fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST', credentials: 'include' });
+      messageQueueRef.current = [];
+      setQueuedCount(0);
+      localStorage.removeItem(MESSAGE_QUEUE_KEY);
       setCurrentUser('');
       setCurrentUserId('');
       setIsConnected(false);
@@ -817,7 +842,7 @@ function App() {
         // Queue for offline delivery
         messageQueueRef.current.push(msgPayload);
         setQueuedCount(messageQueueRef.current.length);
-        localStorage.setItem('message-queue', JSON.stringify(messageQueueRef.current));
+        localStorage.setItem(MESSAGE_QUEUE_KEY, JSON.stringify(messageQueueRef.current));
       }
     }
 
@@ -1329,6 +1354,7 @@ function App() {
     } else {
       messageQueueRef.current.push(msgPayload);
       setQueuedCount(messageQueueRef.current.length);
+      localStorage.setItem(MESSAGE_QUEUE_KEY, JSON.stringify(messageQueueRef.current));
     }
   };
 
