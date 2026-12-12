@@ -194,6 +194,10 @@ function App() {
   const [pushSubscribed, setPushSubscribed] = useState(false);
 
   useEffect(() => {
+    // Push is not wired end-to-end yet: there is no /api/push/subscribe route on
+    // the backend and no public/sw.js. Keep it opt-in so it fails loudly in
+    // development instead of silently in the console.
+    if (import.meta.env.VITE_ENABLE_PUSH !== 'true') return;
     if ('Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window) {
       setPushSupported(true);
       Notification.requestPermission();
