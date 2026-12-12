@@ -34,33 +34,33 @@ npm install
 npm run dev
 ```
 
-The backend will run on `http://localhost:3000`
+The backend will run on `http://localhost:3001` (configurable via `PORT` in `backend/.env`).
 
 ### 3. Frontend Setup
 
 ```bash
-cd frontend
 npm install
 npm run dev
 ```
 
-The frontend will run on `http://localhost:5173`
+The frontend will run on `http://localhost:5174`.
 
 ### 4. Google OAuth Setup
 
-Your Google OAuth is already configured with:
-- Client ID: `612995325524-vb0l65kqm0ciejkucdtmrimgseusocgt.apps.googleusercontent.com`
-- Redirect URI: `http://localhost:3000/api/google/auth/callback`
+Configure Google OAuth with the credentials in `backend/.env`:
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET`
+- Redirect URI: `http://localhost:3001/api/google/auth/callback`
 
 Make sure these are added to your Google Cloud Console:
 1. Go to https://console.cloud.google.com/
 2. Navigate to APIs & Services > Credentials
-3. Add `http://localhost:3000/api/google/auth/callback` to Authorized redirect URIs
-4. Add `http://localhost:5173` to Authorized JavaScript origins
+3. Add `http://localhost:3001/api/google/auth/callback` to Authorized redirect URIs
+4. Add `http://localhost:5174` to Authorized JavaScript origins
 
 ## Usage
 
-1. Open `http://localhost:5173` in your browser
+1. Open `http://localhost:5174` in your browser
 2. Enter your full name OR click "Sign in with Google"
 3. Start chatting in real-time!
 
@@ -91,18 +91,24 @@ Make sure these are added to your Google Cloud Console:
 - Supabase
 - Helmet, Morgan, CORS
 
+## Security Model
+
+- **Identity:** Supabase Auth is the single source of truth (email/password, Google OAuth, MFA). The backend exchanges a Supabase access token for an HTTP-only session via `POST /api/auth/session`; the WebSocket sends the same token on join. Passport has been removed.
+- **Messages:** not end-to-end encrypted. Traffic is protected by TLS, data lives in your Supabase project, and access is gated by authenticated sessions. Legacy client-encrypted messages are decrypted server-side on first read and rewritten as plaintext (`LEGACY_MESSAGE_KEY`).
+- **Realtime:** messages are delivered only to connections joined to the same room; other rooms receive a content-free unread notification.
+
 ## Environment Variables
 
-Backend `.env`:
+Copy the examples and fill in your own values:
+
+```bash
+cp .env.example .env
+cp backend/.env.example backend/.env
 ```
-PORT=3000
-NODE_ENV=development
-SUPABASE_URL=https://flfstoclxdykhflawrza.supabase.co
-SUPABASE_SECRET_KEY=your_secret_key
-GOOGLE_CLIENT_ID=your_client_id
-GOOGLE_CLIENT_SECRET=your_client_secret
-GOOGLE_OAUTH_REDIRECT_URI=http://localhost:3000/api/google/auth/callback
-```
+
+Frontend `.env`: see `.env.example` (`VITE_BACKEND_URL`, Supabase keys, Agora App ID, encryption key).
+
+Backend `.env`: see `backend/.env.example` (`PORT`, Supabase keys, Google OAuth, session/JWT secrets, encryption keys).
 
 ## Database Schema
 
