@@ -21,7 +21,7 @@ import { securityService } from './services/securityService';
 import { voiceLocationService } from './services/voiceLocationService';
 import { securityHeaders, sanitizeInput, parameterPollution, corsOptions, securityLogger, preventOpenRedirects } from './security/enhancedSecurity';
 import { rateLimiter } from './security/rateLimiter';
-import { checkAccountLockout } from './middleware/authMiddleware';
+import { checkAccountLockout, rateLimitByIP } from './middleware/authMiddleware';
 import { requireAuth, requireAdmin } from './middleware/requireAuth';
 import { validateClientMessage } from './ws/validate';
 import securityRoutes from './routes/securityRoutes';
@@ -476,7 +476,9 @@ app.get('/api/analytics', async (req, res) => {
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
 const AI_MODEL = process.env.AI_MODEL || 'nvidia/nemotron-3-super-120b-a12b:free';
 
-app.post('/api/ai/chat', requireAuth, async (req, res) => {
+// Guests can use the AI concierge too, so this is rate-limited by IP instead
+// of requiring a session (the provider key still never reaches the client).
+app.post('/api/ai/chat', rateLimitByIP(20, 60 * 60 * 1000), async (req, res) => {
   if (!OPENROUTER_API_KEY) {
     return res.status(503).json({ error: 'AI is not configured' });
   }
