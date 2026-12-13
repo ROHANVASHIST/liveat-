@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '../avatar';
 import { cn } from '@/lib/utils';
-import { DndContext, closestCenter, DragEndEvent } from '@dnd-kit/core';
+import { DndContext, closestCenter, DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
@@ -119,6 +119,10 @@ export const ChatList: React.FC<ChatListProps> = ({
       localStorage.setItem(STORAGE_KEY, JSON.stringify(roomOrder));
     }
   }, [roomOrder]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
+  );
 
   const mainNav = [
     { id: 'messages', label: 'Chat', icon: MessageSquare },
@@ -309,7 +313,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                   </p>
                 </div>
               ) : (
-                <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd} modifiers={[restrictToVerticalAxis]}>
+                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd} modifiers={[restrictToVerticalAxis]}>
                   <SortableContext items={roomIds} strategy={verticalListSortingStrategy}>
                     {orderedRooms.map(room => {
                       const unread = roomUnreadCounts[room.id] || 0;
@@ -349,7 +353,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                   </p>
                 </div>
               ) : (
-                <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd} modifiers={[restrictToVerticalAxis]}>
+                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd} modifiers={[restrictToVerticalAxis]}>
                   <SortableContext items={contactIds} strategy={verticalListSortingStrategy}>
                     {onlineUsers.map(user => (
                       <SortableItem key={user.id} id={user.id}>
