@@ -446,13 +446,13 @@ export const Message: React.FC<MessageProps> = ({ message, currentUser, onReacti
               </div>
             ) : (
               <>
-                <p className={cn(
+                <div className={cn(
                   "text-[13px] leading-relaxed tracking-wider whitespace-pre-wrap break-words",
                   isSelf ? "font-medium text-primary-foreground" : "text-foreground",
                   isCollapsed && "line-clamp-6"
                 )}>
                   {renderContent()}
-                </p>
+                </div>
                 {message.content.length > 400 && (
                   <button
                     onClick={() => setIsCollapsed(!isCollapsed)}
