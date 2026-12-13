@@ -145,6 +145,7 @@ function App() {
   const [isCallMinimized, setIsCallMinimized] = useState(false);
   const [callId, setCallId] = useState<string>('');
   const [pendingChannel, setPendingChannel] = useState<string>('');
+  const [pendingCallId, setPendingCallId] = useState<string>('');
   const [callConnected, setCallConnected] = useState(false);
   const callTimer = useCallTimer();
 
@@ -688,12 +689,17 @@ function App() {
           setIsVideoCall(data.callType === 'video');
           setCallDirection('incoming');
           setPendingChannel(data.channelName || '');
+          setPendingCallId(data.callId || '');
+          setCallId(data.callId || '');
           setIsCallOpen(true);
           setIsMuted(false);
           setIsVideoEnabled(data.callType === 'video');
           setIsSpeakerOn(false);
           setIsCallMinimized(false);
           setCallConnected(false);
+          break;
+        case 'call:initiated':
+          if (data.callId) setCallId(data.callId);
           break;
         case 'call:accepted':
           setCallConnected(true);
@@ -970,7 +976,6 @@ function App() {
     setCallConnected(false);
 
     const channel = `call_${(currentUserId || currentUser)}_${activeChatUserId}_${Date.now()}`;
-    setCallId(channel);
 
     await agora.joinChannel(channel, video);
 
@@ -985,9 +990,9 @@ function App() {
   };
 
   const handleAcceptCall = async () => {
-    if (!ws || !pendingChannel) return;
+    if (!ws || !pendingChannel || !pendingCallId) return;
     setIsCallMinimized(false);
-    setCallId(pendingChannel);
+    setCallId(pendingCallId);
 
     await agora.joinChannel(pendingChannel, isVideoCall);
     setCallConnected(true);
@@ -995,12 +1000,12 @@ function App() {
 
     ws.send(JSON.stringify({
       type: 'call:accept',
-      targetId: callId.split('_')[2] || '',
-      callId: pendingChannel,
+      callId: pendingCallId,
       userId: currentUserId || currentUser,
     }));
 
     setPendingChannel('');
+    setPendingCallId('');
   };
 
   const handleEndCall = () => {

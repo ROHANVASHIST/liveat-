@@ -2531,6 +2531,7 @@ wss.on('connection', (ws, req) => {
             callerId: message.callerId,
             callerName: message.callerName || client.name,
             callType: message.callType || 'audio',
+            channelName: message.channelName,
           });
         }
       }
