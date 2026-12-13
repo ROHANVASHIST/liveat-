@@ -235,7 +235,13 @@ export const UserProfile: React.FC<UserProfileProps> = ({ user, onUpdate, onLogo
 
           {activeTab === 'security' && (
             <div className="space-y-6">
-              <SecuritySettings />
+              {user.email ? (
+                <SecuritySettings />
+              ) : (
+                <div className="tech-card p-8 bg-muted/10 border-primary/10 text-center">
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground opacity-60">Sign in to manage MFA, passkeys and sessions</p>
+                </div>
+              )}
             </div>
           )}
 
