@@ -321,7 +321,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                         <SortableItem key={room.id} id={room.id}>
                           <button 
                             className={cn(
-                              "w-full flex items-center gap-3 px-3 py-2.5 text-[10px] uppercase tracking-widest transition-all border",
+                              "w-full flex items-center gap-3 px-3 py-3 text-[11px] uppercase tracking-wider transition-all border",
                               currentRoomId === room.id && !activeChatUserId
                                 ? "bg-muted/50 border-primary/30 text-foreground" 
                                 : "text-muted-foreground border-transparent hover:bg-muted/20"
@@ -359,7 +359,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                       <SortableItem key={user.id} id={user.id}>
                         <button 
                           className={cn(
-                            "w-full flex items-center gap-3 px-3 py-2.5 text-[10px] uppercase tracking-widest transition-all border",
+                            "w-full flex items-center gap-3 px-3 py-3 text-[11px] uppercase tracking-wider transition-all border",
                             activeChatUserId === user.id 
                               ? "bg-muted/50 border-primary/30 text-foreground" 
                               : "text-muted-foreground border-transparent hover:bg-muted/20"
@@ -421,7 +421,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                       <SortableItem key={user.id} id={user.id}>
                         <button 
                           className={cn(
-                            "w-full flex items-center gap-3 px-3 py-2.5 text-[10px] uppercase tracking-widest transition-all border",
+                            "w-full flex items-center gap-3 px-3 py-3 text-[11px] uppercase tracking-wider transition-all border",
                             activeChatUserId === user.id 
                               ? "bg-muted/50 border-primary/30 text-foreground" 
                               : "text-muted-foreground border-transparent hover:bg-muted/20"

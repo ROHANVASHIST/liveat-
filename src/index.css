@@ -4,29 +4,29 @@
 
 @layer base {
   :root {
-    --background: 240 10% 3.9%;
+    --background: 240 10% 4%;
     --foreground: 0 0% 98%;
-    --card: 240 10% 3.9%;
+    --card: 240 8% 6.5%;
     --card-foreground: 0 0% 98%;
-    --popover: 240 10% 3.9%;
+    --popover: 240 8% 6.5%;
     --popover-foreground: 0 0% 98%;
-    --primary: 180 100% 50%;
-    --primary-foreground: 240 10% 3.9%;
-    --secondary: 240 3.7% 15.9%;
+    --primary: 180 85% 55%;
+    --primary-foreground: 240 10% 4%;
+    --secondary: 240 4% 16%;
     --secondary-foreground: 0 0% 98%;
-    --accent: 180 100% 50%;
-    --accent-foreground: 240 10% 3.9%;
-    --destructive: 0 62.8% 30.6%;
+    --accent: 180 85% 55%;
+    --accent-foreground: 240 10% 4%;
+    --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 180 100% 50%;
+    --muted: 240 4% 14%;
+    --muted-foreground: 240 5% 66%;
+    --border: 240 6% 18%;
+    --input: 240 6% 18%;
+    --ring: 180 85% 55%;
     --radius: 0.25rem;
     
     /* Sentiment Colors */
-    --sentiment-calm: 180 100% 50%;
+    --sentiment-calm: 180 85% 55%;
     --sentiment-ai: 262 83% 58%;
     --sentiment-warning: 30 100% 50%;
     --sentiment-error: 0 100% 50%;
@@ -34,24 +34,24 @@
 
   [data-theme='light'] {
     --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
+    --foreground: 240 10% 6%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
+    --card-foreground: 240 10% 6%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 240 10% 3.9%;
+    --popover-foreground: 240 10% 6%;
+    --primary: 240 10% 6%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 96.1%;
-    --secondary-foreground: 240 10% 3.9%;
-    --accent: 240 10% 3.9%;
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 240 10% 6%;
+    --accent: 240 10% 6%;
     --accent-foreground: 0 0% 100%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --muted: 0 0% 96.1%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 240 10% 3.9%;
+    --destructive: 0 72% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --muted: 240 5% 96%;
+    --muted-foreground: 240 4% 42%;
+    --border: 240 6% 88%;
+    --input: 240 6% 88%;
+    --ring: 240 10% 6%;
   }
 }
 
@@ -66,13 +66,24 @@
     -moz-osx-font-smoothing: grayscale;
     transition: background-color 0.3s ease, color 0.3s ease;
   }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.3);
+    color: hsl(var(--foreground));
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring) / 0.6);
+    outline-offset: 2px;
+  }
 }
 
 /* =============================================
    Technical UI Elements
    ============================================= */
 .tech-card {
-  @apply rounded-none border border-border bg-card/50 backdrop-blur-sm transition-all duration-200;
+  @apply rounded-none border border-border bg-card/60 backdrop-blur-sm transition-all duration-200;
+  box-shadow: 0 1px 2px hsl(0 0% 0% / 0.25);
 }
 
 .tech-btn {
@@ -108,8 +119,8 @@
    Scrollbar — Technical
    ============================================= */
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   @apply bg-transparent;
@@ -145,7 +156,7 @@
    Labels & Tags
    ============================================= */
 .tech-label {
-  @apply font-mono text-[10px] uppercase tracking-widest text-muted-foreground bg-muted/30 px-2 py-0.5 border border-border;
+  @apply font-mono text-[11px] uppercase tracking-wider text-muted-foreground bg-muted/30 px-2 py-0.5 border border-border;
 }
 
 .human-label {
