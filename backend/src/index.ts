@@ -22,6 +22,7 @@ import { securityHeaders, sanitizeInput, parameterPollution, corsOptions, securi
 import { rateLimiter } from './security/rateLimiter';
 import { checkAccountLockout } from './middleware/authMiddleware';
 import { requireAuth, requireAdmin } from './middleware/requireAuth';
+import { validateClientMessage } from './ws/validate';
 import securityRoutes from './routes/securityRoutes';
 import { encryptionService } from './services/encryptionService';
 import { callService } from './services/callService';
@@ -1956,13 +1957,12 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
-    let message;
-    try {
-      message = JSON.parse(data.toString());
-    } catch {
-      ws.send(JSON.stringify({ type: 'error', error: 'Invalid message format' }));
+    const validation = validateClientMessage(data.toString());
+    if (!validation.ok) {
+      ws.send(JSON.stringify({ type: 'error', error: validation.error }));
       return;
     }
+    const message = validation.message;
     
     if (message.type === 'join') {
       let identity: { id: string; name: string; authenticated: boolean } | null = null;
