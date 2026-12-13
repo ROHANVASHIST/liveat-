@@ -2,8 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { cn } from '@/lib/utils';
 import { Search, X, Loader2 } from 'lucide-react';
 
-const TENOR_KEY = import.meta.env.VITE_TENOR_API_KEY || '';
-const TENOR_BASE = 'https://tenor.googleapis.com/v2';
+const API_BASE_URL = import.meta.env.VITE_BACKEND_URL || '';
 
 interface GifPickerProps {
   isOpen: boolean;
@@ -15,14 +14,21 @@ export const GifPicker: React.FC<GifPickerProps> = ({ isOpen, onClose, onSelect 
   const [query, setQuery] = useState('');
   const [gifs, setGifs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [notConfigured, setNotConfigured] = useState(false);
 
   const fetchGifs = useCallback(async (search: string) => {
     setLoading(true);
     try {
       const endpoint = search.trim()
-        ? `${TENOR_BASE}/search?q=${encodeURIComponent(search)}&key=${TENOR_KEY}&limit=20`
-        : `${TENOR_BASE}/trending?key=${TENOR_KEY}&limit=20`;
+        ? `${API_BASE_URL}/api/gifs/search?q=${encodeURIComponent(search)}&limit=20`
+        : `${API_BASE_URL}/api/gifs/trending?limit=20`;
       const res = await fetch(endpoint);
+      if (res.status === 503) {
+        setNotConfigured(true);
+        setGifs([]);
+        return;
+      }
+      setNotConfigured(false);
       const data = await res.json();
       setGifs(data.results || []);
     } catch {
@@ -49,9 +55,9 @@ export const GifPicker: React.FC<GifPickerProps> = ({ isOpen, onClose, onSelect 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm" onClick={onClose}>
       <div className="w-[480px] max-w-[90vw] max-h-[80vh] border border-border bg-background shadow-lg flex flex-col" onClick={(e) => e.stopPropagation()}>
-        {!TENOR_KEY && (
+        {notConfigured && (
         <div className="px-4 py-2 border-b border-destructive/30 bg-destructive/10">
-          <span className="text-[8px] uppercase tracking-widest text-destructive">GIF picker requires VITE_TENOR_API_KEY env variable</span>
+          <span className="text-[8px] uppercase tracking-widest text-destructive">GIF search is not configured on the server</span>
         </div>
       )}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">

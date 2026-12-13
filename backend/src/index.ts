@@ -470,6 +470,39 @@ app.get('/api/analytics', async (req, res) => {
   }
 });
 
+// ============================================
+// Tenor GIF proxy (keeps the API key server-side)
+// ============================================
+const TENOR_API_KEY = process.env.TENOR_API_KEY || '';
+
+async function proxyTenor(path: string, res: express.Response) {
+  if (!TENOR_API_KEY) {
+    return res.status(503).json({ error: 'GIF search is not configured' });
+  }
+  try {
+    const response = await fetch(`https://tenor.googleapis.com/v2/${path}&key=${encodeURIComponent(TENOR_API_KEY)}`);
+    if (!response.ok) {
+      return res.status(response.status).json({ error: 'GIF provider error' });
+    }
+    res.json(await response.json());
+  } catch (error) {
+    console.error('Tenor proxy error:', error);
+    res.status(502).json({ error: 'GIF service unavailable' });
+  }
+}
+
+app.get('/api/gifs/trending', async (req, res) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 20, 1), 50);
+  await proxyTenor(`trending?limit=${limit}`, res);
+});
+
+app.get('/api/gifs/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.status(400).json({ error: 'Search query is required' });
+  const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 20, 1), 50);
+  await proxyTenor(`search?q=${encodeURIComponent(q)}&limit=${limit}`, res);
+});
+
 app.post('/api/status', requireAuth, async (req, res) => {
   try {
     const { content, mediaUrl } = req.body;
