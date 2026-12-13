@@ -24,8 +24,15 @@ export class BookmarkService {
     return data || [];
   }
 
-  async deleteBookmark(bookmarkId: string): Promise<void> {
-    await supabase.from('bookmarks').delete().eq('id', bookmarkId);
+  async deleteBookmark(bookmarkId: string, userId: string): Promise<void> {
+    const { data, error } = await supabase
+      .from('bookmarks')
+      .delete()
+      .eq('id', bookmarkId)
+      .eq('user_id', userId)
+      .select('id');
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('NOT_FOUND');
   }
 }
 

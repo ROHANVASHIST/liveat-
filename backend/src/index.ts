@@ -21,6 +21,7 @@ import { voiceLocationService } from './services/voiceLocationService';
 import { securityHeaders, sanitizeInput, parameterPollution, corsOptions, securityLogger, preventOpenRedirects } from './security/enhancedSecurity';
 import { rateLimiter } from './security/rateLimiter';
 import { checkAccountLockout } from './middleware/authMiddleware';
+import { requireAuth, requireAdmin } from './middleware/requireAuth';
 import securityRoutes from './routes/securityRoutes';
 import { encryptionService } from './services/encryptionService';
 import { callService } from './services/callService';
@@ -483,7 +484,7 @@ app.get('/api/analytics', async (req, res) => {
   }
 });
 
-app.post('/api/status', async (req, res) => {
+app.post('/api/status', requireAuth, async (req, res) => {
   try {
     const { content, mediaUrl } = req.body;
     const userId = (req.user as any)?.id;
@@ -520,7 +521,7 @@ app.get('/api/status', async (req, res) => {
   }
 });
 
-app.post('/api/messages/:messageId/reactions', async (req, res) => {
+app.post('/api/messages/:messageId/reactions', requireAuth, async (req, res) => {
   try {
     const { messageId } = req.params;
     const { emoji } = req.body;
@@ -566,10 +567,23 @@ app.get('/api/messages/:messageId/reactions', async (req, res) => {
 // ============================================
 // Media Upload Endpoint
 // ============================================
-app.post('/api/upload', express.raw({ type: ['image/*', 'video/*', 'application/*'], limit: '10mb' }), async (req, res) => {
+const ALLOWED_UPLOAD_MIME =
+  /^(image\/(png|jpe?g|gif|webp)|video\/(mp4|webm|quicktime)|application\/pdf)$/i;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+app.post('/api/upload', requireAuth, express.raw({ type: ['image/*', 'video/*', 'application/*'], limit: '10mb' }), async (req, res) => {
   try {
-    const contentType = req.headers['content-type'] || 'application/octet-stream';
-    const ext = contentType.split('/')[1]?.split(';')[0] || 'bin';
+    const contentType = (req.headers['content-type'] || '').split(';')[0];
+    if (!ALLOWED_UPLOAD_MIME.test(contentType)) {
+      return res.status(415).json({ error: 'Unsupported file type' });
+    }
+    if (!req.body || req.body.length === 0) {
+      return res.status(400).json({ error: 'No data provided' });
+    }
+    if (req.body.length > MAX_UPLOAD_BYTES) {
+      return res.status(413).json({ error: 'File too large' });
+    }
+    const ext = contentType.split('/')[1] || 'bin';
     const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
     const filePath = `uploads/${fileName}`;
 
@@ -597,7 +611,7 @@ app.post('/api/upload', express.raw({ type: ['image/*', 'video/*', 'application/
 });
 
 // JSON-based upload for base64 media (used by the frontend)
-app.post('/api/upload/base64', async (req, res) => {
+app.post('/api/upload/base64', requireAuth, async (req, res) => {
   try {
     const { base64Data, contentType, fileName: originalName } = req.body;
 
@@ -608,14 +622,22 @@ app.post('/api/upload/base64', async (req, res) => {
     const base64Clean = base64Data.replace(/^data:[^;]+;base64,/, '');
     const buffer = Buffer.from(base64Clean, 'base64');
 
-    const ext = (contentType || 'application/octet-stream').split('/')[1]?.split(';')[0] || 'bin';
+    const mimeType = (contentType || '').split(';')[0];
+    if (!ALLOWED_UPLOAD_MIME.test(mimeType)) {
+      return res.status(415).json({ error: 'Unsupported file type' });
+    }
+    if (buffer.length > MAX_UPLOAD_BYTES) {
+      return res.status(413).json({ error: 'File too large' });
+    }
+
+    const ext = mimeType.split('/')[1] || 'bin';
     const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
     const filePath = `uploads/${fileName}`;
 
     const { data, error } = await supabase.storage
       .from('chat-media')
       .upload(filePath, buffer, {
-        contentType: contentType || 'application/octet-stream',
+        contentType: mimeType,
         upsert: false,
       });
 
@@ -751,11 +773,12 @@ app.get('/api/schedule/messages', async (req, res) => {
   }
 });
 
-app.delete('/api/schedule/message/:id', async (req, res) => {
+app.delete('/api/schedule/message/:id', requireAuth, async (req, res) => {
   try {
-    await scheduleService.cancelScheduledMessage(req.params.id);
+    await scheduleService.cancelScheduledMessage(req.params.id, req.user!.id);
     res.json({ success: true });
-  } catch (error) {
+  } catch (error: any) {
+    if (error.message === 'NOT_FOUND') return res.status(404).json({ error: 'Scheduled message not found' });
     res.status(500).json({ error: 'Failed to cancel scheduled message' });
   }
 });
@@ -816,12 +839,14 @@ app.post('/api/tasks', async (req, res) => {
   }
 });
 
-app.patch('/api/tasks/:id/status', async (req, res) => {
+app.patch('/api/tasks/:id/status', requireAuth, async (req, res) => {
   try {
     const { status } = req.body;
-    await taskService.updateStatus(req.params.id, status);
+    await taskService.updateStatus(req.params.id, status, req.user!.id);
     res.json({ success: true });
-  } catch (error) {
+  } catch (error: any) {
+    if (error.message === 'NOT_FOUND') return res.status(404).json({ error: 'Task not found' });
+    if (error.message === 'FORBIDDEN') return res.status(403).json({ error: 'Not allowed' });
     res.status(500).json({ error: 'Failed to update task' });
   }
 });
@@ -904,11 +929,12 @@ app.get('/api/bookmarks', async (req, res) => {
   }
 });
 
-app.delete('/api/bookmarks/:id', async (req, res) => {
+app.delete('/api/bookmarks/:id', requireAuth, async (req, res) => {
   try {
-    await bookmarkService.deleteBookmark(req.params.id);
+    await bookmarkService.deleteBookmark(req.params.id, req.user!.id);
     res.json({ success: true });
-  } catch (error) {
+  } catch (error: any) {
+    if (error.message === 'NOT_FOUND') return res.status(404).json({ error: 'Bookmark not found' });
     res.status(500).json({ error: 'Failed to delete bookmark' });
   }
 });
@@ -937,30 +963,33 @@ app.get('/api/folders', async (req, res) => {
   }
 });
 
-app.post('/api/folders/:id/rooms', async (req, res) => {
+app.post('/api/folders/:id/rooms', requireAuth, async (req, res) => {
   try {
     const { roomId } = req.body;
-    await folderService.addRoomToFolder(req.params.id, roomId);
+    await folderService.addRoomToFolder(req.params.id, roomId, req.user!.id);
     res.json({ success: true });
-  } catch (error) {
+  } catch (error: any) {
+    if (error.message === 'NOT_FOUND') return res.status(404).json({ error: 'Folder not found' });
     res.status(500).json({ error: 'Failed to add room to folder' });
   }
 });
 
-app.delete('/api/folders/:id/rooms/:roomId', async (req, res) => {
+app.delete('/api/folders/:id/rooms/:roomId', requireAuth, async (req, res) => {
   try {
-    await folderService.removeRoomFromFolder(req.params.id, req.params.roomId);
+    await folderService.removeRoomFromFolder(req.params.id, req.params.roomId, req.user!.id);
     res.json({ success: true });
-  } catch (error) {
+  } catch (error: any) {
+    if (error.message === 'NOT_FOUND') return res.status(404).json({ error: 'Folder not found' });
     res.status(500).json({ error: 'Failed to remove room from folder' });
   }
 });
 
-app.get('/api/folders/:id/rooms', async (req, res) => {
+app.get('/api/folders/:id/rooms', requireAuth, async (req, res) => {
   try {
-    const rooms = await folderService.getFolderRooms(req.params.id);
+    const rooms = await folderService.getFolderRooms(req.params.id, req.user!.id);
     res.json(rooms);
-  } catch (error) {
+  } catch (error: any) {
+    if (error.message === 'NOT_FOUND') return res.status(404).json({ error: 'Folder not found' });
     res.status(500).json({ error: 'Failed to get folder rooms' });
   }
 });
@@ -1053,7 +1082,7 @@ app.get('/api/messages/:messageId/readers', async (req, res) => {
 // ============================================
 // FEATURE: MESSAGE SEARCH
 // ============================================
-app.get('/api/messages/search', async (req, res) => {
+app.get('/api/messages/search', requireAuth, async (req, res) => {
   try {
     const { query, roomId, senderId, limit = 50, offset = 0 } = req.query;
 
@@ -1592,7 +1621,7 @@ app.delete('/api/messages/:messageId', async (req, res) => {
   }
 });
 
-app.get('/api/messages/:messageId/edits', async (req, res) => {
+app.get('/api/messages/:messageId/edits', requireAuth, async (req, res) => {
   try {
     const edits = await securityService.getMessageEditHistory(req.params.messageId);
     res.json(edits);
@@ -1649,7 +1678,7 @@ app.get('/api/messages/starred', async (req, res) => {
 // ============================================
 // FEATURE: AUTO-DELETE SETTINGS
 // ============================================
-app.get('/api/rooms/:roomId/auto-delete', async (req, res) => {
+app.get('/api/rooms/:roomId/auto-delete', requireAuth, async (req, res) => {
   try {
     const setting = await securityService.getAutoDelete(req.params.roomId);
     res.json({ deleteAfter: setting });
@@ -1695,7 +1724,7 @@ app.post('/api/voice-messages', async (req, res) => {
   }
 });
 
-app.get('/api/voice-messages/:messageId', async (req, res) => {
+app.get('/api/voice-messages/:messageId', requireAuth, async (req, res) => {
   try {
     const voiceMessage = await voiceLocationService.getVoiceMessage(req.params.messageId);
     res.json(voiceMessage || null);
@@ -1739,7 +1768,7 @@ app.post('/api/live-location/stop', async (req, res) => {
   }
 });
 
-app.get('/api/live-location/:roomId', async (req, res) => {
+app.get('/api/live-location/:roomId', requireAuth, async (req, res) => {
   try {
     const locations = await voiceLocationService.getActiveLocations(req.params.roomId);
     res.json(locations);
@@ -1837,10 +1866,7 @@ app.patch('/api/media/settings', async (req, res) => {
 // ============================================
 // MAINTENANCE ENDPOINTS
 // ============================================
-app.post('/api/admin/cleanup/locations', async (req, res) => {
-  if (!req.isAuthenticated()) {
-    return res.status(401).json({ error: 'Not authenticated' });
-  }
+app.post('/api/admin/cleanup/locations', requireAdmin, async (req, res) => {
   try {
     await voiceLocationService.cleanupExpiredLocations();
     res.json({ success: true });
@@ -1849,10 +1875,7 @@ app.post('/api/admin/cleanup/locations', async (req, res) => {
   }
 });
 
-app.post('/api/admin/cleanup/messages', async (req, res) => {
-  if (!req.isAuthenticated()) {
-    return res.status(401).json({ error: 'Not authenticated' });
-  }
+app.post('/api/admin/cleanup/messages', requireAdmin, async (req, res) => {
   try {
     await voiceLocationService.cleanupOldMessages();
     await securityService.runAutoDeleteCleanup();

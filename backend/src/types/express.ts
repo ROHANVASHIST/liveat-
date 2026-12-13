@@ -7,6 +7,7 @@ declare global {
       name: string;
       email?: string | null;
       avatar?: string | null;
+      role?: string | null;
     }
 
     interface Request {

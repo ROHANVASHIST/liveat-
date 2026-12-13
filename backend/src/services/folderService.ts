@@ -19,20 +19,34 @@ export class FolderService {
     return data || [];
   }
 
-  async addRoomToFolder(folderId: string, roomId: string): Promise<void> {
+  private async assertOwner(folderId: string, userId: string): Promise<void> {
+    const { data } = await supabase
+      .from('chat_folders')
+      .select('id')
+      .eq('id', folderId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (!data) throw new Error('NOT_FOUND');
+  }
+
+  async addRoomToFolder(folderId: string, roomId: string, userId: string): Promise<void> {
+    await this.assertOwner(folderId, userId);
     await supabase.from('folder_rooms').insert({ folder_id: folderId, room_id: roomId });
   }
 
-  async removeRoomFromFolder(folderId: string, roomId: string): Promise<void> {
+  async removeRoomFromFolder(folderId: string, roomId: string, userId: string): Promise<void> {
+    await this.assertOwner(folderId, userId);
     await supabase.from('folder_rooms').delete().eq('folder_id', folderId).eq('room_id', roomId);
   }
 
-  async getFolderRooms(folderId: string): Promise<string[]> {
+  async getFolderRooms(folderId: string, userId: string): Promise<string[]> {
+    await this.assertOwner(folderId, userId);
     const { data } = await supabase.from('folder_rooms').select('room_id').eq('folder_id', folderId);
     return data?.map((d: any) => d.room_id) || [];
   }
 
-  async deleteFolder(folderId: string): Promise<void> {
+  async deleteFolder(folderId: string, userId: string): Promise<void> {
+    await this.assertOwner(folderId, userId);
     await supabase.from('folder_rooms').delete().eq('folder_id', folderId);
     await supabase.from('chat_folders').delete().eq('id', folderId);
   }

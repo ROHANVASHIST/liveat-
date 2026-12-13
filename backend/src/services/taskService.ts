@@ -18,7 +18,15 @@ export class TaskService {
     return task;
   }
 
-  async updateStatus(taskId: string, status: string): Promise<void> {
+  async updateStatus(taskId: string, status: string, userId: string): Promise<void> {
+    const { data: task } = await supabase
+      .from('tasks')
+      .select('created_by, assigned_to')
+      .eq('id', taskId)
+      .maybeSingle();
+    if (!task) throw new Error('NOT_FOUND');
+    if (task.created_by !== userId && task.assigned_to !== userId) throw new Error('FORBIDDEN');
+
     await supabase.from('tasks').update({
       status, completed_at: status === 'completed' ? new Date().toISOString() : null
     }).eq('id', taskId);

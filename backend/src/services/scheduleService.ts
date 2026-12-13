@@ -61,7 +61,15 @@ export class ScheduleService {
     }
   }
 
-  async cancelScheduledMessage(id: string): Promise<void> {
+  async cancelScheduledMessage(id: string, userId: string): Promise<void> {
+    const { data: owned } = await supabase
+      .from('scheduled_messages')
+      .select('id')
+      .eq('id', id)
+      .eq('sender_id', userId)
+      .maybeSingle();
+    if (!owned) throw new Error('NOT_FOUND');
+
     const timer = this.timers.get(id);
     if (timer) { clearTimeout(timer); this.timers.delete(id); }
     await supabase.from('scheduled_messages').update({ status: 'cancelled' }).eq('id', id);
