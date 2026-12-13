@@ -305,7 +305,7 @@ export function ChatWelcome({ onJoin, onGoogleLogin, onEmailAuth, onPasswordRese
       <div className="flex-1 flex flex-col min-w-0">
 
         {/* === NAVIGATION === */}
-        <nav className="glass-nav fixed top-0 left-0 right-0 z-50">
+        <nav className="glass-nav sticky top-0 z-50 w-full">
           <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center shadow-sm shadow-primary/30">
@@ -368,7 +368,7 @@ export function ChatWelcome({ onJoin, onGoogleLogin, onEmailAuth, onPasswordRese
         </nav>
 
         {/* === HERO SECTION === */}
-        <section className="min-h-screen flex items-center justify-center pt-16 relative overflow-hidden">
+        <section className="min-h-screen flex items-center justify-center pt-8 pb-16 relative overflow-hidden">
           <div className="absolute inset-0 bg-mesh opacity-40" />
           <div className="absolute inset-0 bg-gradient-to-b from-primary/[0.08] via-transparent to-transparent" />
           <div className="scan-line" />
