@@ -23,6 +23,13 @@ export const authenticateJWT = async (
   next: NextFunction
 ) => {
   try {
+    // Accept the Supabase-backed session identity as well as a JWT.
+    if ((req as any).user?.id) {
+      req.userId = (req as any).user.id;
+      req.userEmail = (req as any).user.email;
+      return next();
+    }
+
     // Try to get token from Authorization header
     const authHeader = req.headers.authorization;
     let token: string | undefined;
@@ -67,6 +74,12 @@ export const optionalAuthenticateJWT = async (
   next: NextFunction
 ) => {
   try {
+    if ((req as any).user?.id) {
+      req.userId = (req as any).user.id;
+      req.userEmail = (req as any).user.email;
+      return next();
+    }
+
     const authHeader = req.headers.authorization;
     let token: string | undefined;
 

@@ -436,52 +436,30 @@ app.get('/api/rooms', async (req, res) => {
       .order('name');
 
     if (error) {
-      console.warn('Supabase error fetching rooms, using defaults:', error.message);
-      return res.json([
-        { id: 'general', name: 'General', description: 'General discussion', type: 'public' },
-        { id: 'tech-talk', name: 'Tech Talk', description: 'Technology and programming', type: 'public' },
-        { id: 'random', name: 'Random', description: 'Off-topic conversations', type: 'public' },
-      ]);
+      console.warn('Supabase error fetching rooms:', error.message);
+      return res.json([]);
     }
     res.json(rooms || []);
   } catch (error: any) {
-    console.warn('Rooms endpoint error, using defaults:', error.message);
-    res.json([
-      { id: 'general', name: 'General', description: 'General discussion', type: 'public' },
-      { id: 'tech-talk', name: 'Tech Talk', description: 'Technology and programming', type: 'public' },
-      { id: 'random', name: 'Random', description: 'Off-topic conversations', type: 'public' },
-    ]);
+    console.warn('Rooms endpoint error:', error.message);
+    res.json([]);
   }
 });
 
 app.get('/api/analytics', async (req, res) => {
   try {
-    const { count: totalChats, error: chatsError } = await supabase.from('messages').select('*', { count: 'exact', head: true });
-    const { count: activeAgents, error: usersError } = await supabase.from('users').select('*', { count: 'exact', head: true });
-    
-    if (chatsError || usersError) {
-      console.warn('Supabase error fetching analytics, using defaults');
-    }
-    
+    const [{ count: totalChats }, { count: totalUsers }] = await Promise.all([
+      supabase.from('messages').select('*', { count: 'exact', head: true }),
+      supabase.from('users').select('*', { count: 'exact', head: true }),
+    ]);
+
     res.json({
-      totalChats: totalChats || 2842,
-      activeAgents: activeAgents || 48,
-      responseTime: "1m 24s",
-      csat: "4.9/5",
-      trends: {
-         chats: "+12.5%",
-         response: "-4s"
-      }
+      totalChats: totalChats ?? 0,
+      activeAgents: totalUsers ?? 0,
     });
   } catch (error) {
-    console.warn('Analytics endpoint error, using defaults:');
-    res.json({
-      totalChats: 2842,
-      activeAgents: 48,
-      responseTime: "1m 24s",
-      csat: "4.9/5",
-      trends: { chats: "+12.5%", response: "-4s" }
-    });
+    console.warn('Analytics endpoint error:', error);
+    res.status(500).json({ error: 'Failed to fetch analytics' });
   }
 });
 
