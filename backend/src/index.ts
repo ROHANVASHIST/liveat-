@@ -24,6 +24,18 @@ import { rateLimiter } from './security/rateLimiter';
 import { checkAccountLockout, rateLimitByIP } from './middleware/authMiddleware';
 import { requireAuth, requireAdmin } from './middleware/requireAuth';
 import { validateClientMessage } from './ws/validate';
+import { validateEnv } from './config';
+import {
+  clients,
+  broadcastToAll,
+  getOnlineUsers,
+  broadcastUserCount,
+  broadcastOnlineUsers,
+  sendToUser,
+  sendToRoom,
+  notifyUnread,
+  setHubServer,
+} from './ws/hub';
 import securityRoutes from './routes/securityRoutes';
 import { encryptionService } from './services/encryptionService';
 import { callService } from './services/callService';
@@ -46,6 +58,8 @@ const userStatuses = new Map<string, { userId: string; status: string; statusTex
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+validateEnv();
 
 console.log('Initializing Supabase with URL:', process.env.SUPABASE_URL);
 console.log('Publishable Key:', process.env.SUPABASE_PUBLISHABLE_KEY ? 'Present' : 'Missing');
@@ -1962,19 +1976,7 @@ const wss = new WebSocketServer({
     cb(true);
   }
 });
-
-interface Client {
-  id: string;
-  name: string;
-  ws: WebSocket;
-  authenticated: boolean;
-  roomId: string;
-  joinedAt: Date;
-  messageCount: number;
-  lastMessageTime: number;
-}
-
-const clients: Map<string, Client> = new Map();
+setHubServer(wss);
 
 const WS_RATE_LIMIT = {
   maxMessages: 30,
@@ -2676,82 +2678,6 @@ wss.on('connection', (ws, req) => {
     console.error('WebSocket error:', error);
   });
 });
-
-function broadcastToAll(data: object) {
-  const message = JSON.stringify(data);
-  wss.clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(message);
-    }
-  });
-}
-
-function getOnlineUsers(): { id: string; name: string }[] {
-  const seen = new Map<string, string>();
-  clients.forEach((c) => {
-    if (!seen.has(c.id)) {
-      seen.set(c.id, c.name);
-    }
-  });
-  return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
-}
-
-// Deliver a payload to every connection currently joined to a room.
-function sendToRoom(roomId: string, data: object) {
-  const message = JSON.stringify(data);
-  clients.forEach((c) => {
-    if (c.roomId === roomId && c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(message);
-    }
-  });
-}
-
-// Tell connections outside a room that there is new activity, without leaking
-// the message content to them.
-function notifyUnread(roomId: string, senderId: string, senderName: string) {
-  const message = JSON.stringify({
-    type: 'message:unread',
-    roomId,
-    senderId,
-    senderName,
-    timestamp: new Date().toISOString(),
-  });
-  clients.forEach((c) => {
-    if (c.roomId !== roomId && c.id !== senderId && c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(message);
-    }
-  });
-}
-
-function broadcastUserCount() {
-  broadcastToAll({
-    type: 'user_count',
-    count: getOnlineUsers().length,
-  });
-}
-
-function broadcastOnlineUsers() {
-  broadcastToAll({
-    type: 'online_users',
-    users: getOnlineUsers(),
-  });
-}
-
-function sendToUser(userId: string, data: object): boolean {
-  const message = JSON.stringify(data);
-  let sent = false;
-  clients.forEach((c) => {
-    if (c.id === userId && c.ws !== null && c.ws.readyState === WebSocket.OPEN) {
-      try {
-        c.ws.send(message);
-        sent = true;
-      } catch (e) {
-        console.error(`Failed to send to user ${userId}:`, e);
-      }
-    }
-  });
-  return sent;
-}
 
 // ============================================
 // BRUTE FORCE PROTECTION HELPERS
