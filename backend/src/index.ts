@@ -5,6 +5,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import session from 'express-session';
+import createMemoryStore from 'memorystore';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
@@ -104,9 +105,15 @@ app.use(preventOpenRedirects);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
+// Bounded in-memory session store (the default MemoryStore leaks memory).
+// For multi-instance production deployments, swap in a Redis store.
+const MemoryStore = createMemoryStore(session);
+const sessionStore = new MemoryStore({ checkPeriod: 24 * 60 * 60 * 1000 });
+
 // Secure session configuration. The session is only a transport for the
 // identity verified by Supabase Auth; it is not a second auth system.
 const sessionMiddleware = session({
+  store: sessionStore,
   secret: process.env.SESSION_SECRET || 'liveat-secret-key-change-in-production',
   name: 'concierge_session',
   resave: false,
