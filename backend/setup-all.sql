@@ -4,10 +4,6 @@
 -- Run this ONCE in Supabase SQL Editor
 -- ============================================
 
--- Drop triggers first
-DROP TRIGGER IF EXISTS update_user_mfa_settings_updated_at ON user_mfa_settings;
-DROP TRIGGER IF EXISTS update_failed_login_attempts_updated_at ON failed_login_attempts;
-
 -- Drop all policies first
 DO $$ DECLARE
   pol RECORD;
