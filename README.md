@@ -94,8 +94,10 @@ Make sure these are added to your Google Cloud Console:
 ## Security Model
 
 - **Identity:** Supabase Auth is the single source of truth (email/password, Google OAuth, MFA). The backend exchanges a Supabase access token for an HTTP-only session via `POST /api/auth/session`; the WebSocket sends the same token on join. Passport has been removed.
+- **Authorization:** routes that touch user data require an authenticated session; admin endpoints additionally require the caller to be in `ADMIN_EMAILS` or to have `role = 'admin'` on their user row. Ownership is checked before mutating bookmarks, folders, scheduled messages and tasks.
+- **Database policies:** apply `backend/supabase-security-hardening.sql` after the base schema to replace the permissive RLS policies. The backend uses the service-role key (bypassing RLS), so server-side checks remain the primary control.
 - **Messages:** not end-to-end encrypted. Traffic is protected by TLS, data lives in your Supabase project, and access is gated by authenticated sessions. Legacy client-encrypted messages are decrypted server-side on first read and rewritten as plaintext (`LEGACY_MESSAGE_KEY`).
-- **Realtime:** messages are delivered only to connections joined to the same room; other rooms receive a content-free unread notification.
+- **Realtime:** messages are delivered only to connections joined to the same room; other rooms receive a content-free unread notification. Inbound WebSocket payloads are validated before reaching handlers.
 
 ## Environment Variables
 
