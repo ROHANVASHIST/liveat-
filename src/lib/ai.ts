@@ -1,35 +1,28 @@
-export const OPENROUTER_API_KEY = "sk-or-v1-REDACTED";
-export const AI_MODEL = "nvidia/nemotron-3-super-120b-a12b:free";
+const API_BASE_URL = import.meta.env.VITE_BACKEND_URL || '';
 
+/**
+ * Calls the backend AI proxy. The OpenRouter key lives only on the server
+ * (backend/.env -> OPENROUTER_API_KEY), never in the browser bundle.
+ */
 export async function generateAIResponse(prompt: string, systemPrompt?: string) {
   try {
-    const messages = [];
-    if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
-    messages.push({ role: 'user', content: prompt });
-
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${OPENROUTER_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: AI_MODEL,
-        messages: messages
-      })
+    const response = await fetch(`${API_BASE_URL}/api/ai/chat`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, systemPrompt }),
     });
 
     if (!response.ok) {
-      const errorData = await response.text();
-      console.error("AI Request failed", response.status, errorData);
-      return "Error: AI Node request failed. Please check credentials or API constraints.";
+      console.error('AI Request failed', response.status, await response.text());
+      return 'Error: AI Node request failed. Please check credentials or API constraints.';
     }
 
     const data = await response.json();
-    return data.choices?.[0]?.message?.content || "AI generation resulted in an empty response.";
+    return data.content || 'AI generation resulted in an empty response.';
   } catch (error) {
-    console.error("AI Error:", error);
-    return "Error: AI Node is offline or unreachable.";
+    console.error('AI Error:', error);
+    return 'Error: AI Node is offline or unreachable.';
   }
 }
 

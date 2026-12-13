@@ -471,6 +471,51 @@ app.get('/api/analytics', async (req, res) => {
 });
 
 // ============================================
+// AI proxy (keeps the OpenRouter key server-side)
+// ============================================
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
+const AI_MODEL = process.env.AI_MODEL || 'nvidia/nemotron-3-super-120b-a12b:free';
+
+app.post('/api/ai/chat', requireAuth, async (req, res) => {
+  if (!OPENROUTER_API_KEY) {
+    return res.status(503).json({ error: 'AI is not configured' });
+  }
+
+  const { prompt, systemPrompt } = req.body || {};
+  if (typeof prompt !== 'string' || !prompt.trim()) {
+    return res.status(400).json({ error: 'prompt is required' });
+  }
+
+  try {
+    const messages: { role: string; content: string }[] = [];
+    if (systemPrompt) {
+      messages.push({ role: 'system', content: String(systemPrompt).slice(0, 4000) });
+    }
+    messages.push({ role: 'user', content: prompt.slice(0, 20000) });
+
+    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${OPENROUTER_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ model: AI_MODEL, messages }),
+    });
+
+    if (!response.ok) {
+      console.error('AI provider error', response.status, await response.text());
+      return res.status(502).json({ error: 'AI provider request failed' });
+    }
+
+    const data = await response.json() as any;
+    res.json({ content: data.choices?.[0]?.message?.content || '' });
+  } catch (error) {
+    console.error('AI proxy error:', error);
+    res.status(502).json({ error: 'AI service unavailable' });
+  }
+});
+
+// ============================================
 // Tenor GIF proxy (keeps the API key server-side)
 // ============================================
 const TENOR_API_KEY = process.env.TENOR_API_KEY || '';
