@@ -708,6 +708,20 @@ function App() {
       }
     }
 
+    if (isAINode) {
+      // The AI conversation has no server echo, so show the sent message locally.
+      setMessages((prev) => [...prev, {
+        id: `${Date.now()}-self`,
+        senderId: currentUserId || currentUser,
+        senderName: currentUser,
+        content,
+        timestamp: new Date(),
+        isSelf: true,
+        type: msgType,
+        mediaUrl,
+      }]);
+    }
+
     analyzeSentiment(content);
     setCurrentMessage('');
     setFilePreview(null);
@@ -1263,6 +1277,9 @@ function App() {
             onSendMessage={handleSendMessage}
             onMessageChange={handleMessageChange}
             onFileSelect={handleFileUpload}
+            pendingFile={pendingFile}
+            filePreview={filePreview}
+            onClearFile={() => { setPendingFile(null); setFilePreview(null); }}
             onlineUsers={onlineUsers}
             currentUser={{
               id: currentUserId || currentUser,

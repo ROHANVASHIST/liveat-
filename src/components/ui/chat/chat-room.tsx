@@ -83,6 +83,9 @@ interface ChatRoomProps {
   onAddContact?: () => void;
   onSettings?: () => void;
   onFileSelect?: (file: File) => void;
+  pendingFile?: File | null;
+  filePreview?: string | null;
+  onClearFile?: () => void;
   onReaction?: (messageId: string, emoji: string) => void;
   onToggleSidebar?: () => void;
   onClearHistory?: () => void;
@@ -139,6 +142,9 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   onAddContact,
   onSettings,
   onFileSelect,
+  pendingFile,
+  filePreview,
+  onClearFile,
   onReaction,
   onToggleSidebar,
   onClearHistory,
@@ -739,6 +745,9 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             isLoading={isLoading}
             placeholder={`Message ${roomName}...`}
             onFileSelect={onFileSelect}
+            pendingFile={pendingFile}
+            filePreview={filePreview}
+            onClearFile={onClearFile}
             onPolish={onPolish}
             isPolishing={isPolishing}
             onEmojiSelect={onEmojiSelect}

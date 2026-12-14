@@ -9,7 +9,8 @@ import {
   Smile,
   X,
   AtSign,
-  Sticker
+  Sticker,
+  Paperclip
 } from 'lucide-react';
 import { MentionInput } from './mention-input';
 import { CustomEmojiPicker } from '../custom-emoji-picker';
@@ -42,6 +43,9 @@ interface ChatInputProps {
   onEmojiSelect?: (emoji: string) => void;
   onStickerSelect?: (url: string) => void;
   users?: MentionUser[];
+  pendingFile?: File | null;
+  filePreview?: string | null;
+  onClearFile?: () => void;
 }
 
 const EMOJI_LIST = ['👍', '❤️', '😂', '😮', '😢', '😡', '🎉', '🔥', '✅', '❌', '💯', '👋', '🥳', '😎', '🙏', '💪', '🤝', '✨'];
@@ -60,8 +64,12 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onStickerSelect,
   onEmojiSelect,
   users = [],
+  pendingFile,
+  filePreview,
+  onClearFile,
 }) => {
   const [isRecording, setIsRecording] = React.useState(false);
+  const [voiceError, setVoiceError] = React.useState('');
   const [showEmojiPicker, setShowEmojiPicker] = React.useState(false);
   const recognitionRef = React.useRef<any>(null);
   const emojiRef = React.useRef<HTMLDivElement>(null);
@@ -85,7 +93,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   };
 
   const startSpeechRecognition = () => {
-    if (!('webkitSpeechRecognition' in window) && !('speechRecognition' in window)) {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setVoiceError('Voice input is not supported in this browser.');
       return;
     }
 
@@ -95,22 +105,29 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       return;
     }
 
-    const SpeechRecognition = (window as any).webkitSpeechRecognition || (window as any).speechRecognition;
+    const baseValue = value;
     const recognition = new SpeechRecognition();
-
     recognition.continuous = false;
     recognition.interimResults = true;
-    recognition.lang = 'en-US';
+    recognition.lang = navigator.language || 'en-US';
 
-    recognition.onstart = () => setIsRecording(true);
+    recognition.onstart = () => { setIsRecording(true); setVoiceError(''); };
     recognition.onresult = (event: any) => {
-      const transcript = Array.from(event.results)
-        .map((result: any) => result[0])
-        .map((result: any) => result.transcript)
-        .join('');
-      onChange(transcript);
+      let transcript = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+      }
+      onChange((baseValue ? baseValue + ' ' : '') + transcript);
     };
-    recognition.onerror = () => setIsRecording(false);
+    recognition.onerror = (event: any) => {
+      setIsRecording(false);
+      const code = event?.error;
+      setVoiceError(
+        code === 'not-allowed' ? 'Microphone permission was denied.' :
+        code === 'no-speech' ? 'No speech detected.' :
+        `Voice input error: ${code || 'unknown'}`
+      );
+    };
     recognition.onend = () => setIsRecording(false);
     recognition.start();
     recognitionRef.current = recognition;
@@ -124,6 +141,26 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   return (
     <div className="p-4 md:p-6 bg-background border-t border-border mt-auto font-mono">
       <div className="max-w-5xl mx-auto">
+        {(pendingFile || filePreview) && (
+          <div className="flex items-center gap-3 px-3 py-2 mb-2 border border-primary/30 bg-primary/5">
+            {filePreview && pendingFile?.type.startsWith('image/') ? (
+              <img src={filePreview} alt="attachment" className="h-10 w-10 object-cover border border-border" />
+            ) : (
+              <Paperclip size={16} className="text-primary" />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-bold truncate">{pendingFile?.name || 'Attachment'}</p>
+              {pendingFile && (
+                <p className="text-[9px] text-muted-foreground uppercase">
+                  {pendingFile.type || 'file'} · {(pendingFile.size / 1024).toFixed(1)} KB
+                </p>
+              )}
+            </div>
+            <button onClick={onClearFile} className="text-muted-foreground hover:text-destructive transition-colors">
+              <X size={14} />
+            </button>
+          </div>
+        )}
         {replyTo && onCancelReply && (
           <div className="flex items-center gap-2 px-3 py-1.5 mb-2 border border-primary/30 bg-primary/5 text-[11px] tracking-wider">
             <span className="text-primary/70 uppercase shrink-0">Replying to:</span>
@@ -228,8 +265,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               </button>
           </div>
         </div>
+        {voiceError && (
+          <p className="max-w-5xl mx-auto mt-2 px-2 text-[9px] text-destructive uppercase tracking-widest">{voiceError}</p>
+        )}
         <div className="max-w-5xl mx-auto flex justify-between mt-2 opacity-50 px-2">
-           <span className="text-[8px] uppercase tracking-[0.2em] text-muted-foreground">Encryption: AES-256-GCM</span>
+           <span className="text-[8px] uppercase tracking-[0.2em] text-muted-foreground">Transport: TLS</span>
            <span className="text-[8px] uppercase tracking-[0.2em] text-muted-foreground">Buffer State: {value.length}/4096</span>
         </div>
       </div>
