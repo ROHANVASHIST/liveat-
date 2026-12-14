@@ -10,8 +10,9 @@ import {
   Users,
   X
 } from 'lucide-react';
-import { createClient } from '@supabase/supabase-js';
 import { cn } from './lib/utils';
+import { API_BASE_URL, supabase } from './lib/api';
+import { useAuth } from './lib/useAuth';
 import { Message, ChatUser, ChatRoom as ChatRoomModel, QueuedMessage, MESSAGE_QUEUE_KEY, loadQueuedMessages, urlBase64ToUint8Array, getDMRoomId } from './lib/chat';
 import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar';
 import { polishText, summarizeChat, generateAIResponse } from './lib/ai';
@@ -21,24 +22,20 @@ import { StatusViewer } from './components/ui/chat/status-viewer';
 import { exportChatAsPdf } from './lib/pdf-export';
 import { useSounds } from './lib/sounds';
 
-const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-);
-
-const API_BASE_URL = import.meta.env.VITE_BACKEND_URL 
-  ? (import.meta.env.VITE_BACKEND_URL.startsWith('http') ? import.meta.env.VITE_BACKEND_URL : `https://${import.meta.env.VITE_BACKEND_URL}`)
-  : '';
-
 function App() {
-  const [currentUser, setCurrentUser] = useState('');
-  const [currentUserEmail, setCurrentUserEmail] = useState('');
-  const [currentUserId, setCurrentUserId] = useState(() => `guest_${crypto.randomUUID()}`);
-  const [currentUserAvatar, setCurrentUserAvatar] = useState('');
+  const {
+    currentUser, setCurrentUser,
+    currentUserEmail, setCurrentUserEmail,
+    currentUserId, setCurrentUserId,
+    currentUserAvatar, setCurrentUserAvatar,
+    isConnected, setIsConnected,
+    isLoading,
+    handleJoin, handleGoogleLogin, handleEmailAuth, handlePasswordReset, logout,
+  } = useAuth();
+
   const [activeNav, setActiveNav] = useState('messages');
   const [currentMessage, setCurrentMessage] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
-  const [isConnected, setIsConnected] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState(1);
   const [activeRoomId, setActiveRoomId] = useState<string>('general');
   const [activeChatUserId, setActiveChatUserId] = useState<string | null>(null);
@@ -50,7 +47,6 @@ function App() {
   const [newRoomName, setNewRoomName] = useState('');
   const [newRoomDesc, setNewRoomDesc] = useState('');
   const [newContactName, setNewContactName] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
   const [filePreview, setFilePreview] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -331,98 +327,13 @@ function App() {
     loadData();
   }, [loadData]);
 
-  useEffect(() => {
-    const bridgeSession = async (accessToken?: string) => {
-      if (!accessToken) return;
-      try {
-        await fetch(`${API_BASE_URL}/api/auth/session`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          credentials: 'include',
-        });
-      } catch (err) {
-        console.error('Failed to bridge Supabase session:', err);
-      }
-    };
-
-    const checkSupabaseSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        setCurrentUser(session.user.user_metadata?.name || session.user.email?.split('@')?.[0] || '');
-        setCurrentUserEmail(session.user.email || '');
-        setCurrentUserId(session.user.id);
-        setCurrentUserAvatar(session.user.user_metadata?.avatar_url || '');
-        setIsConnected(true);
-        await bridgeSession(session.access_token);
-      }
-    };
-
-    const checkBackendSession = async () => {
-      try {
-        const response = await fetch(`${API_BASE_URL}/api/auth/user`, {
-          credentials: 'include'
-        });
-        if (response.ok) {
-          const user = await response.json();
-          if (user) {
-            setCurrentUser(user.name);
-            setCurrentUserEmail(user.email || '');
-            setCurrentUserId(user.id);
-            setCurrentUserAvatar(user.avatar);
-            setIsConnected(true);
-          }
-        }
-      } catch (err) {
-        console.error('Failed to check backend session:', err);
-      }
-    };
-
-    const initializeSession = async () => {
-      setIsLoading(true);
-      try {
-        // Clean up URL if auth was successful from Google Redirect
-        const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('auth') === 'success') {
-          window.history.replaceState({}, document.title, window.location.pathname);
-        }
-
-        await Promise.all([checkSupabaseSession(), checkBackendSession()]);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    initializeSession();
-
-    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (session?.user) {
-        setCurrentUser(session.user.user_metadata?.name || session.user.email?.split('@')?.[0] || '');
-        setCurrentUserEmail(session.user.email || '');
-        setCurrentUserId(session.user.id);
-        setCurrentUserAvatar(session.user.user_metadata?.avatar_url || '');
-        setIsConnected(true);
-        bridgeSession(session.access_token);
-      }
-    });
-
-    return () => {
-      authListener.subscription.unsubscribe();
-    };
-  }, []);
 
   const handleLogout = async () => {
     try {
-      await supabase.auth.signOut();
-      await fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST', credentials: 'include' });
+      await logout();
       messageQueueRef.current = [];
       setQueuedCount(0);
       localStorage.removeItem(MESSAGE_QUEUE_KEY);
-      setCurrentUser('');
-      setCurrentUserId('');
-      setIsConnected(false);
       setActiveNav('messages');
     } catch (error) {
       console.error('Logout error:', error);
@@ -1154,52 +1065,6 @@ function App() {
     setMessages(prev => prev.map(m => 
       m.id === messageId ? { ...m, isPinned: !m.isPinned } : m
     ));
-  };
-
-  const handleJoin = (username: string) => {
-    if (username.trim()) {
-      setCurrentUser(username);
-      setIsConnected(true);
-    }
-  };
-
-  const handleGoogleLogin = async () => {
-    await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin },
-    });
-  };
-
-  const handleEmailAuth = async (email: string, password: string, name: string, isSignup: boolean) => {
-    const url = isSignup ? `${API_BASE_URL}/api/auth/signup` : `${API_BASE_URL}/api/auth/signin`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, name: isSignup ? name : undefined }),
-      credentials: 'include',
-    });
-
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Authentication failed');
-
-    setCurrentUser(data.name);
-    setCurrentUserId(data.id);
-    setCurrentUserAvatar(data.avatar);
-    setCurrentUserEmail(data.email || email);
-    setIsConnected(true);
-  };
-
-  const handlePasswordReset = async (email: string) => {
-    const response = await fetch(`${API_BASE_URL}/api/auth/reset-password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-      credentials: 'include',
-    });
-    if (!response.ok) {
-      const data = await response.json();
-      throw new Error(data.error || 'Failed to send reset link');
-    }
   };
 
   const handleCreateRoom = () => {
