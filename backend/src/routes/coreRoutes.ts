@@ -230,7 +230,7 @@ const ALLOWED_UPLOAD_MIME =
   /^(image\/(png|jpe?g|gif|webp)|video\/(mp4|webm|quicktime)|application\/pdf)$/i;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
-router.post('/upload', requireAuth, express.raw({ type: ['image/*', 'video/*', 'application/*'], limit: '10mb' }), async (req, res) => {
+router.post('/upload', rateLimitByIP(30, 60 * 60 * 1000), express.raw({ type: ['image/*', 'video/*', 'application/*'], limit: '10mb' }), async (req, res) => {
   try {
     const contentType = (req.headers['content-type'] || '').split(';')[0];
     if (!ALLOWED_UPLOAD_MIME.test(contentType)) {
@@ -270,7 +270,7 @@ router.post('/upload', requireAuth, express.raw({ type: ['image/*', 'video/*', '
 });
 
 // JSON-based upload for base64 media (used by the frontend)
-router.post('/upload/base64', requireAuth, async (req, res) => {
+router.post('/upload/base64', rateLimitByIP(30, 60 * 60 * 1000), async (req, res) => {
   try {
     const { base64Data, contentType, fileName: originalName } = req.body;
 
@@ -317,12 +317,8 @@ router.post('/upload/base64', requireAuth, async (req, res) => {
 });
 
 // Voice message upload (multipart/form-data)
-router.post('/upload/voice', async (req, res) => {
+router.post('/upload/voice', rateLimitByIP(30, 60 * 60 * 1000), async (req, res) => {
   try {
-    if (!req.isAuthenticated()) {
-      return res.status(401).json({ error: 'Not authenticated' });
-    }
-
     const audioBuffer = req.body;
     
     if (!audioBuffer || audioBuffer.length === 0) {
