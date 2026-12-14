@@ -64,7 +64,7 @@ export function extractCodeBlocks(text: string): { blocks: { code: string; langu
     parts.push(text.slice(lastIndex));
   }
 
-  if (blocks.length === 0) {
+  if (parts.length === 0) {
     parts.push(text);
   }
 
