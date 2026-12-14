@@ -254,10 +254,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               )}
               <button
                 onClick={onSend}
-                disabled={(!value.trim() && !isLoading) || disabled}
+                disabled={(!value.trim() && !pendingFile) || disabled}
                 className={cn(
                   "tech-btn h-10 px-4 flex items-center justify-center gap-2 text-[10px] uppercase tracking-widest",
-                  !value.trim() && "opacity-20 grayscale pointer-events-none"
+                  !value.trim() && !pendingFile && "opacity-20 grayscale pointer-events-none"
                 )}
               >
                 <span className="hidden sm:inline">Execute</span>
