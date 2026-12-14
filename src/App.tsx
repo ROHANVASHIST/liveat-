@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { cn } from './lib/utils';
+import { Message, ChatUser, ChatRoom as ChatRoomModel, QueuedMessage, MESSAGE_QUEUE_KEY, loadQueuedMessages, urlBase64ToUint8Array, getDMRoomId } from './lib/chat';
 import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar';
 import { polishText, summarizeChat, generateAIResponse } from './lib/ai';
 import { CallUI, useCallTimer } from './components/ui/chat/call-ui';
@@ -29,76 +30,6 @@ const API_BASE_URL = import.meta.env.VITE_BACKEND_URL
   ? (import.meta.env.VITE_BACKEND_URL.startsWith('http') ? import.meta.env.VITE_BACKEND_URL : `https://${import.meta.env.VITE_BACKEND_URL}`)
   : '';
 
-interface Message {
-  id: string;
-  senderId: string;
-  senderName: string;
-  senderAvatar?: string;
-  content: string;
-  timestamp: Date;
-  isSelf?: boolean;
-  type?: 'text' | 'image' | 'file';
-  mediaUrl?: string;
-  status?: 'sent' | 'delivered' | 'read';
-  isPinned?: boolean;
-  reactions?: { emoji: string; userId: string; userName?: string }[];
-  isEdited?: boolean;
-  isForwarded?: boolean;
-  replyTo?: { id: string; content: string; senderName: string; type?: string };
-  caption?: string;
-}
-
-interface ChatUser {
-  id: string;
-  name: string;
-  avatar?: string;
-  status: 'online' | 'offline' | 'away';
-  lastMessage?: string;
-  lastMessageTime?: Date;
-  email?: string;
-}
-
-interface ChatRoom {
-  id: string;
-  name: string;
-  description: string;
-  onlineUsers: number;
-  lastMessage?: string;
-  type: 'public' | 'private' | 'direct';
-}
-
-type QueuedMessage = {
-  content: string;
-  senderId: string;
-  senderName: string;
-  roomId: string;
-  msgType: string;
-  mediaUrl?: string;
-  replyTo?: any;
-  threadId?: string;
-};
-
-const MESSAGE_QUEUE_KEY = 'message-queue';
-
-function loadQueuedMessages(): QueuedMessage[] {
-  try {
-    return JSON.parse(localStorage.getItem(MESSAGE_QUEUE_KEY) || '[]');
-  } catch {
-    return [];
-  }
-}
-
-function urlBase64ToUint8Array(base64String: string) {
-  const padding = '='.repeat((4 - base64String.length % 4) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-  const rawData = window.atob(base64);
-  const output = new Uint8Array(rawData.length);
-  for (let i = 0; i < rawData.length; ++i) {
-    output[i] = rawData.charCodeAt(i);
-  }
-  return output;
-}
-
 function App() {
   const [currentUser, setCurrentUser] = useState('');
   const [currentUserEmail, setCurrentUserEmail] = useState('');
@@ -113,7 +44,7 @@ function App() {
   const [activeChatUserId, setActiveChatUserId] = useState<string | null>(null);
   const [ws, setWs] = useState<WebSocket | null>(null);
   const [users, setUsers] = useState<ChatUser[]>([]);
-  const [rooms, setRooms] = useState<ChatRoom[]>([]);
+  const [rooms, setRooms] = useState<ChatRoomModel[]>([]);
   const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false);
   const [isAddContactOpen, setIsAddContactOpen] = useState(false);
   const [newRoomName, setNewRoomName] = useState('');
@@ -167,11 +98,6 @@ function App() {
   const [threadParentMessage, setThreadParentMessage] = useState<Message | null>(null);
   const [threadReplies, setThreadReplies] = useState<Message[]>([]);
   const [isThreadOpen, setIsThreadOpen] = useState(false);
-
-  const getDMRoomId = (uid1: string, uid2: string) => {
-    const sorted = [uid1, uid2].sort();
-    return `dm_${sorted[0]}_${sorted[1]}`;
-  };
 
   // Status/stories state
   const [isStatusViewerOpen, setIsStatusViewerOpen] = useState(false);
