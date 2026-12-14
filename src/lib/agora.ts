@@ -94,7 +94,10 @@ export function useAgora(callbacks?: AgoraCallbacks) {
         video ? [audioTrack, videoTrack!] : [audioTrack]
       );
 
-      if (videoTrack) videoTrack.play('local-video-container');
+      if (videoTrack) {
+        const localContainer = document.getElementById('local-video-container');
+        if (localContainer) videoTrack.play(localContainer);
+      }
     } catch (err: any) {
       joinedRef.current = false;
       callbacks?.onError?.(`Agora join failed: ${err.message}`);
@@ -131,7 +134,9 @@ export function useAgora(callbacks?: AgoraCallbacks) {
     if (!tracks) return;
 
     if (mediaType === 'video' && tracks.video) {
-      tracks.video.play('remote-video-container');
+      const container = document.getElementById('remote-video-container')
+        || document.querySelector<HTMLElement>('[id^="remote-video-container"]');
+      if (container) tracks.video.play(container);
     }
     if (mediaType === 'audio' && tracks.audio) {
       tracks.audio.play();
@@ -167,7 +172,8 @@ export function useAgora(callbacks?: AgoraCallbacks) {
 
       const trackToPublish = Array.isArray(screenTrack) ? screenTrack[0] : screenTrack;
       await clientRef.current.publish(trackToPublish);
-      trackToPublish.play('local-video-container');
+      const screenContainer = document.getElementById('local-video-container');
+      if (screenContainer) trackToPublish.play(screenContainer);
       setIsScreenSharing(true);
       return true;
     } catch (err: any) {
@@ -196,7 +202,8 @@ export function useAgora(callbacks?: AgoraCallbacks) {
       });
       localVideoTrackRef.current = videoTrack;
       await clientRef.current.publish(videoTrack);
-      videoTrack.play('local-video-container');
+      const restoredContainer = document.getElementById('local-video-container');
+      if (restoredContainer) videoTrack.play(restoredContainer);
       setIsScreenSharing(false);
     } catch (err: any) {
       callbacks?.onError?.(`Failed to stop screen share: ${err.message}`);
