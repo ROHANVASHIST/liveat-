@@ -16,6 +16,7 @@ import { useAuth } from './lib/useAuth';
 import { useChatData } from './lib/useChatData';
 import { handleRealtimeEvent } from './lib/realtimeEvents';
 import { useRealtime } from './lib/useRealtime';
+import { useStatuses } from './lib/useStatuses';
 import { Message, ChatUser, ChatRoom as ChatRoomModel, QueuedMessage, MESSAGE_QUEUE_KEY, loadQueuedMessages, urlBase64ToUint8Array, getDMRoomId } from './lib/chat';
 import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar';
 import { polishText, summarizeChat, generateAIResponse } from './lib/ai';
@@ -97,10 +98,17 @@ function App() {
   const [threadReplies, setThreadReplies] = useState<Message[]>([]);
   const [isThreadOpen, setIsThreadOpen] = useState(false);
 
-  // Status/stories state
-  const [isStatusViewerOpen, setIsStatusViewerOpen] = useState(false);
-  const [statuses, setStatuses] = useState<any[]>([]);
-  const [statusInitialIndex, setStatusInitialIndex] = useState(0);
+  const {
+    statuses, isStatusViewerOpen, setIsStatusViewerOpen, statusInitialIndex,
+    openStatusForUser, handleViewStatus, handleCreateStatus, handleMarkStatusViewed,
+    activeUserHasStatus, viewerStatuses, statusUsers,
+  } = useStatuses({
+    activeChatUserId,
+    activeRoomId,
+    currentUserId: currentUserId || currentUser,
+    currentUser,
+    currentUserAvatar,
+  });
 
   // Unread count state
   const [roomUnreadCounts, setRoomUnreadCounts] = useState<Record<string, number>>({});
@@ -636,48 +644,7 @@ function App() {
     // The message should already be in the current view
   };
 
-  // Status handlers
-  const handleViewStatus = () => {
-    const userStatuses = statuses.filter(s => s.userId === (activeChatUserId || activeRoomId));
-    if (userStatuses.length > 0) {
-      setStatusInitialIndex(0);
-      setIsStatusViewerOpen(true);
-    }
-  };
-
-  const handleCreateStatus = async (data: { content: string; mediaUrl?: string; type: 'text' | 'image' }) => {
-    const newStatus = {
-      id: Date.now().toString(),
-      userId: currentUserId || currentUser,
-      userName: currentUser,
-      userAvatar: currentUserAvatar,
-      content: data.content,
-      mediaUrl: data.mediaUrl,
-      type: data.type,
-      timestamp: new Date(),
-      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-      viewed: false,
-      viewers: [],
-    };
-    setStatuses(prev => [...prev, newStatus]);
-    try {
-      await fetch(`${API_BASE_URL}/api/status`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newStatus),
-      });
-    } catch {}
-  };
-
-  const handleMarkStatusViewed = (statusId: string) => {
-    setStatuses(prev => prev.map(s =>
-      s.id === statusId ? { ...s, viewed: true, viewers: [...(s.viewers || []), { userId: currentUserId, userName: currentUser, viewedAt: new Date() }] } : s
-    ));
-  };
-
   const activeChatUser = users.find(u => u.id === activeChatUserId);
-  const activeUserHasStatus = activeChatUserId ? statuses.some(s => s.userId === activeChatUserId) : false;
 
   const handlePinMessage = (messageId: string) => {
     setMessages(prev => prev.map(m => 
@@ -854,14 +821,8 @@ function App() {
           onOpenProfile={() => setActiveNav('settings')}
           onCreateRoom={() => setIsCreateRoomOpen(true)}
           roomUnreadCounts={roomUnreadCounts}
-          onStatusClick={(userId) => {
-            const userStatuses = statuses.filter(s => s.userId === userId);
-            if (userStatuses.length > 0) {
-              setStatusInitialIndex(0);
-              setIsStatusViewerOpen(true);
-            }
-          }}
-          statusUsers={statuses.filter(s => !s.viewed).map(s => s.userId)}
+          onStatusClick={openStatusForUser}
+          statusUsers={statusUsers}
           pinnedConversations={pinnedConversations}
           onPinConversation={handlePinConversation}
           onSetStatus={() => setShowStatusPicker(true)}
@@ -1097,7 +1058,7 @@ function App() {
       <StatusViewer
         isOpen={isStatusViewerOpen}
         onClose={() => setIsStatusViewerOpen(false)}
-        statuses={statuses.filter(s => s.userId === (activeChatUserId || activeRoomId))}
+        statuses={viewerStatuses}
         initialIndex={statusInitialIndex}
         onCreateStatus={handleCreateStatus}
         markAsViewed={handleMarkStatusViewed}
