@@ -13,6 +13,7 @@ import {
 import { cn } from './lib/utils';
 import { API_BASE_URL, supabase } from './lib/api';
 import { useAuth } from './lib/useAuth';
+import { useChatData } from './lib/useChatData';
 import { Message, ChatUser, ChatRoom as ChatRoomModel, QueuedMessage, MESSAGE_QUEUE_KEY, loadQueuedMessages, urlBase64ToUint8Array, getDMRoomId } from './lib/chat';
 import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar';
 import { polishText, summarizeChat, generateAIResponse } from './lib/ai';
@@ -40,8 +41,7 @@ function App() {
   const [activeRoomId, setActiveRoomId] = useState<string>('general');
   const [activeChatUserId, setActiveChatUserId] = useState<string | null>(null);
   const [ws, setWs] = useState<WebSocket | null>(null);
-  const [users, setUsers] = useState<ChatUser[]>([]);
-  const [rooms, setRooms] = useState<ChatRoomModel[]>([]);
+  const { rooms, setRooms, users, setUsers, analytics } = useChatData();
   const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false);
   const [isAddContactOpen, setIsAddContactOpen] = useState(false);
   const [newRoomName, setNewRoomName] = useState('');
@@ -52,7 +52,6 @@ function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
-  const [analytics, setAnalytics] = useState<any>(null);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isKeyboardShortcutsOpen, setIsKeyboardShortcutsOpen] = useState(false);
   const [isLanguageSelectorOpen, setIsLanguageSelectorOpen] = useState(false);
@@ -258,57 +257,6 @@ function App() {
 
 
 
-  const loadData = useCallback(async () => {
-    try {
-      const [roomsRes, usersRes, analyticsRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/rooms`),
-        fetch(`${API_BASE_URL}/api/users`),
-        fetch(`${API_BASE_URL}/api/analytics`)
-      ]);
-
-      if (roomsRes.ok) {
-        const data = await roomsRes.json();
-        setRooms(data.map((room: any) => ({
-          id: room.id,
-          name: room.name,
-          description: room.description,
-          onlineUsers: 0,
-          type: room.type,
-        })));
-      }
-
-      if (usersRes.ok) {
-        const data = await usersRes.json();
-        const mappedUsers = data.map((user: any) => ({
-          id: user.id,
-          name: user.name,
-          avatar: user.avatar,
-          status: user.status || 'offline',
-          email: user.email,
-        })).filter((u: any) => u.id !== 'ai-concierge-node');
-
-        mappedUsers.unshift({
-           id: 'ai-concierge-node',
-           name: 'Concierge Core',
-           avatar: 'https://cdn-icons-png.flaticon.com/512/8649/8649307.png',
-           status: 'online',
-        });
-
-        setUsers(mappedUsers);
-      }
-
-      if (analyticsRes.ok) {
-        const data = await analyticsRes.json();
-        setAnalytics(data);
-      }
-    } catch (err) {
-      console.error('Failed to load real data:', err);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
 
 
   const handleLogout = async () => {
