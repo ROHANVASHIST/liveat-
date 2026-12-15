@@ -16,8 +16,8 @@ import { useAuth } from './lib/useAuth';
 import { Message, ChatUser, ChatRoom as ChatRoomModel, QueuedMessage, MESSAGE_QUEUE_KEY, loadQueuedMessages, urlBase64ToUint8Array, getDMRoomId } from './lib/chat';
 import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar';
 import { polishText, summarizeChat, generateAIResponse } from './lib/ai';
-import { CallUI, useCallTimer } from './components/ui/chat/call-ui';
-import { useAgora } from './lib/agora';
+import { CallUI } from './components/ui/chat/call-ui';
+import { useCall } from './lib/useCall';
 import { StatusViewer } from './components/ui/chat/status-viewer';
 import { exportChatAsPdf } from './lib/pdf-export';
 import { useSounds } from './lib/sounds';
@@ -62,28 +62,11 @@ function App() {
   const [theme, setTheme] = useState<'black' | 'light'>(() => (localStorage.getItem('concierge-theme') as 'black' | 'light') || 'black');
   const [replyToMsg, setReplyToMsg] = useState<Message | null>(null);
 
-  // Call state
-  const [isCallOpen, setIsCallOpen] = useState(false);
-  const [isVideoCall, setIsVideoCall] = useState(false);
-  const [callDirection, setCallDirection] = useState<'outgoing' | 'incoming'>('outgoing');
-  const [isMuted, setIsMuted] = useState(false);
-  const [isVideoEnabled, setIsVideoEnabled] = useState(true);
-  const [isSpeakerOn, setIsSpeakerOn] = useState(false);
-  const [isCallMinimized, setIsCallMinimized] = useState(false);
-  const [callId, setCallId] = useState<string>('');
-  const [pendingChannel, setPendingChannel] = useState<string>('');
-  const [pendingCallId, setPendingCallId] = useState<string>('');
-  const [callConnected, setCallConnected] = useState(false);
-  const callTimer = useCallTimer();
-
-  const agora = useAgora({
-    onRemoteTrackReady: (userId, mediaType) => {
-      agora.playRemoteTrack(userId, mediaType);
-    },
-    onError: (error) => {
-      console.error('Agora error:', error);
-      handleEndCall();
-    },
+  const call = useCall({
+    ws,
+    currentUserId: currentUserId || currentUser,
+    currentUser,
+    activeChatUserId,
   });
 
   // Forward state
@@ -521,42 +504,11 @@ function App() {
           }));
           break;
         case 'call:incoming':
-          setIsVideoCall(data.callType === 'video');
-          setCallDirection('incoming');
-          setPendingChannel(data.channelName || '');
-          setPendingCallId(data.callId || '');
-          setCallId(data.callId || '');
-          setIsCallOpen(true);
-          setIsMuted(false);
-          setIsVideoEnabled(data.callType === 'video');
-          setIsSpeakerOn(false);
-          setIsCallMinimized(false);
-          setCallConnected(false);
-          break;
         case 'call:initiated':
-          if (data.callId) setCallId(data.callId);
-          break;
         case 'call:accepted':
-          setCallConnected(true);
-          callTimer.start();
-          break;
         case 'call:rejected':
-          agora.leaveChannel();
-          setIsCallOpen(false);
-          setCallId('');
-          setPendingChannel('');
-          setCallConnected(false);
-          callTimer.stop();
-          setIsCallMinimized(false);
-          break;
         case 'call:ended':
-          agora.leaveChannel();
-          setIsCallOpen(false);
-          setCallId('');
-          setPendingChannel('');
-          setCallConnected(false);
-          callTimer.stop();
-          setIsCallMinimized(false);
+          call.onCallEvent(data);
           break;
         case 'typing:start':
           if (data.userId !== (currentUserId || currentUser)) {
@@ -813,72 +765,6 @@ function App() {
   };
 
   // Call handlers
-  const handleStartCall = async (video: boolean) => {
-    if (!ws || !activeChatUserId) return;
-    setIsVideoCall(video);
-    setCallDirection('outgoing');
-    setIsCallOpen(true);
-    setIsMuted(false);
-    setIsVideoEnabled(video);
-    setIsSpeakerOn(false);
-    setIsCallMinimized(false);
-    setCallConnected(false);
-
-    const channel = `call_${(currentUserId || currentUser)}_${activeChatUserId}_${Date.now()}`;
-
-    await agora.joinChannel(channel, video);
-
-    ws.send(JSON.stringify({
-      type: 'call:offer',
-      targetId: activeChatUserId,
-      channelName: channel,
-      userId: currentUserId || currentUser,
-      callerName: currentUser,
-      callType: video ? 'video' : 'audio',
-    }));
-  };
-
-  const handleAcceptCall = async () => {
-    if (!ws || !pendingChannel || !pendingCallId) return;
-    setIsCallMinimized(false);
-    setCallId(pendingCallId);
-
-    await agora.joinChannel(pendingChannel, isVideoCall);
-    setCallConnected(true);
-    callTimer.start();
-
-    ws.send(JSON.stringify({
-      type: 'call:accept',
-      callId: pendingCallId,
-      userId: currentUserId || currentUser,
-    }));
-
-    setPendingChannel('');
-    setPendingCallId('');
-  };
-
-  const handleEndCall = () => {
-    agora.leaveChannel();
-    if (ws && callId) {
-      ws.send(JSON.stringify({ type: 'call:end', callId, userId: currentUserId || currentUser }));
-    }
-    setIsCallOpen(false);
-    setCallId('');
-    setPendingChannel('');
-    setCallConnected(false);
-    callTimer.stop();
-    setIsCallMinimized(false);
-  };
-
-  const handleToggleMute = () => {
-    setIsMuted(agora.toggleMic());
-  };
-
-  const handleToggleVideo = () => {
-    setIsVideoEnabled(agora.toggleCamera());
-  };
-
-  const handleToggleSpeaker = () => setIsSpeakerOn(s => !s);
 
   // Typing handler
   const typingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1299,8 +1185,8 @@ function App() {
             replyTo={replyToMsg}
             onCancelReply={() => setReplyToMsg(null)}
             onEmojiSelect={handleEmojiSelect}
-            onVoiceCall={() => handleStartCall(false)}
-            onVideoCall={() => handleStartCall(true)}
+            onVoiceCall={() => call.startCall(false)}
+            onVideoCall={() => call.startCall(true)}
             onViewStatus={handleViewStatus}
             hasStatus={activeUserHasStatus}
             users={users.map(u => ({ id: u.id, name: u.name, avatar: u.avatar }))}
@@ -1421,32 +1307,26 @@ function App() {
       
       {/* Call UI */}
       <CallUI
-        isOpen={isCallOpen}
-        isVideo={isVideoCall}
+        isOpen={call.isCallOpen}
+        isVideo={call.isVideoCall}
         caller={{ id: currentUserId || currentUser, name: currentUser, avatar: currentUserAvatar }}
         callee={{ id: activeChatUserId || 'contact', name: activeChatUser?.name || rooms.find(r => r.id === activeRoomId)?.name || 'Contact', avatar: activeChatUser?.avatar }}
-        callDirection={callDirection}
-        onAccept={handleAcceptCall}
-        onReject={handleEndCall}
-        onEnd={handleEndCall}
-        onToggleVideo={handleToggleVideo}
-        onToggleMute={handleToggleMute}
-        onToggleSpeaker={handleToggleSpeaker}
-        onToggleScreenShare={async () => {
-          if (agora.isScreenSharing) {
-            await agora.stopScreenShare();
-          } else {
-            await agora.startScreenShare();
-          }
-        }}
-        isScreenSharing={agora.isScreenSharing}
-        isMuted={isMuted}
-        isVideoEnabled={isVideoEnabled}
-        isSpeakerOn={isSpeakerOn}
-        callDuration={callTimer.seconds}
-        callConnected={callConnected}
-        onMinimize={() => setIsCallMinimized(!isCallMinimized)}
-        isMinimized={isCallMinimized}
+        callDirection={call.callDirection}
+        onAccept={call.acceptCall}
+        onReject={call.endCall}
+        onEnd={call.endCall}
+        onToggleVideo={call.toggleVideo}
+        onToggleMute={call.toggleMute}
+        onToggleSpeaker={call.toggleSpeaker}
+        onToggleScreenShare={call.toggleScreenShare}
+        isScreenSharing={call.isScreenSharing}
+        isMuted={call.isMuted}
+        isVideoEnabled={call.isVideoEnabled}
+        isSpeakerOn={call.isSpeakerOn}
+        callDuration={call.callSeconds}
+        callConnected={call.callConnected}
+        onMinimize={call.toggleMinimize}
+        isMinimized={call.isCallMinimized}
       />
 
       {/* Drag & Drop Overlay */}
