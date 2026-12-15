@@ -14,6 +14,7 @@ import { cn } from './lib/utils';
 import { API_BASE_URL, supabase } from './lib/api';
 import { useAuth } from './lib/useAuth';
 import { useChatData } from './lib/useChatData';
+import { handleRealtimeEvent } from './lib/realtimeEvents';
 import { Message, ChatUser, ChatRoom as ChatRoomModel, QueuedMessage, MESSAGE_QUEUE_KEY, loadQueuedMessages, urlBase64ToUint8Array, getDMRoomId } from './lib/chat';
 import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar';
 import { polishText, summarizeChat, generateAIResponse } from './lib/ai';
@@ -298,211 +299,15 @@ function App() {
     socket.onmessage = (event) => {
       const data = JSON.parse(event.data);
 
-      switch (data.type) {
-        case 'identity_assigned':
-          // The server owns the identity of anonymous visitors.
-          setCurrentUserId(prev => prev || data.userId);
-          break;
-        case 'joined':
-          // The connection is registered server-side; now it is safe to request state.
-          socket.send(JSON.stringify({ type: 'load_messages', roomId: data.roomId || activeRoomId }));
-          socket.send(JSON.stringify({ type: 'load_status' }));
-          socket.send(JSON.stringify({ type: 'init:saved' }));
-          socket.send(JSON.stringify({ type: 'init:pinned' }));
-          socket.send(JSON.stringify({ type: 'init:status' }));
-          break;
-        case 'message:unread':
-          setRoomUnreadCounts(prev => ({
-            ...prev,
-            [data.roomId || 'unknown']: (prev[data.roomId || 'unknown'] || 0) + 1,
-          }));
-          break;
-        case 'message':
-          const isThreadMsg = data.threadId;
-          if (isThreadMsg && threadParentMessage) {
-            setThreadReplies(prev => [...prev, {
-              id: data.id,
-              senderId: data.senderId,
-              senderName: data.senderName,
-              content: data.content,
-              timestamp: new Date(data.timestamp),
-              isSelf: data.senderId === (currentUserId || currentUser),
-              type: 'text',
-            }]);
-            break;
-          }
-          setMessages((prev) => [...prev, {
-            id: data.id,
-            senderId: data.senderId,
-            senderName: data.senderName,
-            content: data.content,
-            timestamp: new Date(data.timestamp),
-            isSelf: data.senderId === (currentUserId || currentUser),
-            type: data.msgType as 'text' | 'image' | 'file',
-            mediaUrl: data.mediaUrl,
-            replyTo: data.replyTo,
-            isForwarded: data.isForwarded,
-          }]);
-          // Track unread counts for non-self messages in non-active rooms
-          if (data.senderId !== (currentUserId || currentUser) && data.roomId !== activeRoomId) {
-            setRoomUnreadCounts(prev => ({
-              ...prev,
-              [data.roomId || 'unknown']: (prev[data.roomId || 'unknown'] || 0) + 1,
-            }));
-          }
-          // Auto-reply when away
-          if (data.senderId !== (currentUserId || currentUser) && userStatus === 'away' && autoReplyMessage && socket.readyState === WebSocket.OPEN) {
-            setTimeout(() => {
-              socket.send(JSON.stringify({
-                type: 'message',
-                content: autoReplyMessage,
-                senderId: currentUserId || currentUser,
-                senderName: currentUser,
-                roomId: data.roomId || activeRoomId,
-                msgType: 'text',
-              }));
-            }, 2000);
-          }
-          break;
-        case 'message_history':
-          setMessages(data.messages.map((msg: any) => ({
-            id: msg.id,
-            senderId: msg.senderId,
-            senderName: msg.senderName,
-            content: msg.content,
-            timestamp: new Date(msg.timestamp),
-            isSelf: msg.senderId === (currentUserId || currentUser),
-            type: msg.msgType as 'text' | 'image' | 'file',
-            mediaUrl: msg.mediaUrl,
-            replyTo: msg.replyTo,
-          })));
-          setHasMoreMessages(data.hasMore !== false);
-          setLoadingMore(false);
-          break;
-        case 'load_more':
-          setMessages(prev => [
-            ...(data.messages || []).map((msg: any) => ({
-              id: msg.id,
-              senderId: msg.senderId,
-              senderName: msg.senderName,
-              content: msg.content,
-              timestamp: new Date(msg.timestamp),
-              isSelf: msg.senderId === (currentUserId || currentUser),
-              type: msg.msgType as 'text' | 'image' | 'file',
-              mediaUrl: msg.mediaUrl,
-              replyTo: msg.replyTo,
-            })),
-            ...prev,
-          ]);
-          setHasMoreMessages(data.hasMore !== false);
-          setLoadingMore(false);
-          break;
-        case 'user_count':
-          setOnlineUsers(data.count);
-          break;
-        case 'online_users':
-          setUsers((prev) => {
-            const onlineIds = new Set(data.users.map((u: any) => u.id));
-            return prev.map(u => ({
-              ...u,
-              status: u.id === 'ai-concierge-node' ? 'online' as const : (onlineIds.has(u.id) ? 'online' as const : 'offline' as const),
-            }));
-          });
-          break;
-        case 'user_joined':
-          setUsers((prev) => {
-            const filtered = prev.filter(u => u.id !== data.userId && u.id !== 'ai-concierge-node');
-            return [{
-               id: 'ai-concierge-node',
-                name: 'Concierge Core',
-                avatar: 'https://cdn-icons-png.flaticon.com/512/8649/8649307.png',
-               status: 'online'
-            }, ...filtered, {
-              id: data.userId,
-              name: data.userName,
-              status: 'online',
-            }];
-          });
-          break;
-        case 'user_left':
-          setUsers((prev) => prev.map(u => u.id === data.userId ? { ...u, status: 'offline' as const } : u));
-          break;
-        case 'room_created':
-          setRooms((prev) => [
-            ...prev,
-            {
-              id: data.roomId,
-              name: data.roomName,
-              description: data.roomDescription,
-              onlineUsers: 0,
-              type: data.roomType,
-            },
-          ]);
-          break;
-        case 'reaction':
-          setMessages((prev) => prev.map(m => {
-            if (m.id === data.messageId) {
-               const existing = m.reactions || [];
-               return { 
-                 ...m, 
-                 reactions: [...existing.filter(r => r.userId !== data.userId || r.emoji !== data.emoji), { emoji: data.emoji, userId: data.userId }] 
-               };
-            }
-            return m;
-          }));
-          break;
-        case 'call:incoming':
-        case 'call:initiated':
-        case 'call:accepted':
-        case 'call:rejected':
-        case 'call:ended':
-          call.onCallEvent(data);
-          break;
-        case 'typing:start':
-          if (data.userId !== (currentUserId || currentUser)) {
-            setTypingUsers(prev => prev.includes(data.userId) ? prev : [...prev, data.userId]);
-            if (typingTimeoutRef.current[data.userId]) {
-              clearTimeout(typingTimeoutRef.current[data.userId]);
-            }
-            typingTimeoutRef.current[data.userId] = setTimeout(() => {
-              setTypingUsers(prev => prev.filter(id => id !== data.userId));
-            }, 3000);
-          }
-          break;
-        case 'typing:stop':
-          setTypingUsers(prev => prev.filter(id => id !== data.userId));
-          if (typingTimeoutRef.current[data.userId]) {
-            clearTimeout(typingTimeoutRef.current[data.userId]);
-          }
-          break;
-        case 'user:status':
-          setUsers(prev => prev.map(u =>
-            u.id === data.userId ? { ...u, status: data.status as any } : u
-          ));
-          break;
-        case 'message:saved':
-          setSavedMessages(prev => new Set(prev).add(data.messageId));
-          break;
-        case 'message:unsaved':
-          setSavedMessages(prev => { const next = new Set(prev); next.delete(data.messageId); return next; });
-          break;
-        case 'message:reminder':
-          setCurrentReminder({ messageId: data.messageId, content: data.content, senderName: data.senderName, roomId: data.roomId });
-          break;
-        case 'read_receipt':
-          setReadReceipts(prev => ({
-            ...prev,
-            [data.messageId]: [...new Set([...(prev[data.messageId] || []), data.userId])],
-          }));
-          break;
-        case 'pinned:conversations':
-          setPinnedConversations(new Set((data.conversations || []).map((c: any) => c.conversationId)));
-          break;
-        case 'user:current_status':
-          if (data.status) setUserStatus(data.status);
-          if (data.statusText !== undefined) setUserStatusText(data.statusText);
-          break;
-      }
+      handleRealtimeEvent(data, {
+        socket, currentUserId, currentUser, activeRoomId,
+        threadParentMessage, userStatus, autoReplyMessage, typingTimeoutRef,
+        setCurrentUserId, setMessages, setThreadReplies, setRoomUnreadCounts,
+        setHasMoreMessages, setLoadingMore, setOnlineUsers, setUsers, setRooms,
+        setTypingUsers, setSavedMessages, setCurrentReminder, setReadReceipts,
+        setPinnedConversations, setUserStatus, setUserStatusText,
+        onCallEvent: call.onCallEvent,
+      });
     };
 
     socket.onclose = () => {
