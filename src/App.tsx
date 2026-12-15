@@ -11,10 +11,11 @@ import {
   X
 } from 'lucide-react';
 import { cn } from './lib/utils';
-import { API_BASE_URL, supabase } from './lib/api';
+import { API_BASE_URL } from './lib/api';
 import { useAuth } from './lib/useAuth';
 import { useChatData } from './lib/useChatData';
 import { handleRealtimeEvent } from './lib/realtimeEvents';
+import { useRealtime } from './lib/useRealtime';
 import { Message, ChatUser, ChatRoom as ChatRoomModel, QueuedMessage, MESSAGE_QUEUE_KEY, loadQueuedMessages, urlBase64ToUint8Array, getDMRoomId } from './lib/chat';
 import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar';
 import { polishText, summarizeChat, generateAIResponse } from './lib/ai';
@@ -41,7 +42,6 @@ function App() {
   const [onlineUsers, setOnlineUsers] = useState(1);
   const [activeRoomId, setActiveRoomId] = useState<string>('general');
   const [activeChatUserId, setActiveChatUserId] = useState<string | null>(null);
-  const [ws, setWs] = useState<WebSocket | null>(null);
   const { rooms, setRooms, users, setUsers, analytics } = useChatData();
   const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false);
   const [isAddContactOpen, setIsAddContactOpen] = useState(false);
@@ -62,12 +62,31 @@ function App() {
   const [theme, setTheme] = useState<'black' | 'light'>(() => (localStorage.getItem('concierge-theme') as 'black' | 'light') || 'black');
   const [replyToMsg, setReplyToMsg] = useState<Message | null>(null);
 
+  const realtimeEventHandlerRef = useRef<(data: any, socket: WebSocket) => void>(() => {});
+  const { ws, connectionStatus } = useRealtime({
+    enabled: Boolean(currentUser && isConnected),
+    currentUser,
+    currentUserId,
+    activeRoomId,
+    onEvent: (data, socket) => realtimeEventHandlerRef.current(data, socket),
+  });
   const call = useCall({
     ws,
     currentUserId: currentUserId || currentUser,
     currentUser,
     activeChatUserId,
   });
+
+  realtimeEventHandlerRef.current = (data, socket) =>
+    handleRealtimeEvent(data, {
+      socket, currentUserId, currentUser, activeRoomId,
+      threadParentMessage, userStatus, autoReplyMessage, typingTimeoutRef,
+      setCurrentUserId, setMessages, setThreadReplies, setRoomUnreadCounts,
+      setHasMoreMessages, setLoadingMore, setOnlineUsers, setUsers, setRooms,
+      setTypingUsers, setSavedMessages, setCurrentReminder, setReadReceipts,
+      setPinnedConversations, setUserStatus, setUserStatusText,
+      onCallEvent: call.onCallEvent,
+    });
 
   // Forward state
   const [forwardDialogOpen, setForwardDialogOpen] = useState(false);
@@ -86,8 +105,6 @@ function App() {
   // Unread count state
   const [roomUnreadCounts, setRoomUnreadCounts] = useState<Record<string, number>>({});
   const [chatWallpaper, setChatWallpaper] = useState<string | null>(() => localStorage.getItem('chat-wallpaper'));
-  const [connectionStatus, setConnectionStatus] = useState<'connected' | 'connecting' | 'disconnected' | 'reconnecting'>('disconnected');
-  const reconnectAttemptRef = useRef(0);
 
   // Message drafts per room (localStorage)
   const [messageDrafts, setMessageDrafts] = useState<Record<string, string>>(() => {
@@ -272,58 +289,6 @@ function App() {
     }
   };
 
-  useEffect(() => {
-    if (!currentUser || !isConnected) return;
-
-    const rawUrl = import.meta.env.VITE_BACKEND_URL || `${window.location.hostname}:3000`;
-    const protocol = window.location.protocol === 'https:' || rawUrl.includes(':443') ? 'wss:' : 'ws:';
-    const hostPart = rawUrl.replace(/^https?:\/\//, '');
-    const wsUrl = rawUrl.startsWith('ws') ? rawUrl : `${protocol}//${hostPart}`;
-
-    setConnectionStatus('connecting');
-    const socket = new WebSocket(wsUrl);
-
-    socket.onopen = async () => {
-      setConnectionStatus('connected');
-      reconnectAttemptRef.current = 0;
-      const { data: { session } } = await supabase.auth.getSession();
-      socket.send(JSON.stringify({
-        type: 'join',
-        userId: currentUserId || currentUser,
-        userName: currentUser,
-        roomId: activeRoomId,
-        token: session?.access_token,
-      }));
-    };
-
-    socket.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-
-      handleRealtimeEvent(data, {
-        socket, currentUserId, currentUser, activeRoomId,
-        threadParentMessage, userStatus, autoReplyMessage, typingTimeoutRef,
-        setCurrentUserId, setMessages, setThreadReplies, setRoomUnreadCounts,
-        setHasMoreMessages, setLoadingMore, setOnlineUsers, setUsers, setRooms,
-        setTypingUsers, setSavedMessages, setCurrentReminder, setReadReceipts,
-        setPinnedConversations, setUserStatus, setUserStatusText,
-        onCallEvent: call.onCallEvent,
-      });
-    };
-
-    socket.onclose = () => {
-      setConnectionStatus('disconnected');
-    };
-
-    socket.onerror = () => {
-      setConnectionStatus('reconnecting');
-    };
-
-    setWs(socket);
-
-    return () => {
-      socket.close();
-    };
-  }, [currentUser, currentUserId, activeRoomId, isConnected]);
 
   const uploadMedia = async (file: File): Promise<string | null> => {
     try {
