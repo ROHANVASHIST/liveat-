@@ -17,6 +17,8 @@ import { useChatData } from './lib/useChatData';
 import { handleRealtimeEvent } from './lib/realtimeEvents';
 import { useRealtime } from './lib/useRealtime';
 import { useStatuses } from './lib/useStatuses';
+import { useThreads } from './lib/useThreads';
+import { useDrafts } from './lib/useDrafts';
 import { Message, ChatUser, ChatRoom as ChatRoomModel, QueuedMessage, MESSAGE_QUEUE_KEY, loadQueuedMessages, urlBase64ToUint8Array, getDMRoomId } from './lib/chat';
 import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar';
 import { polishText, summarizeChat, generateAIResponse } from './lib/ai';
@@ -93,10 +95,15 @@ function App() {
   const [forwardDialogOpen, setForwardDialogOpen] = useState(false);
   const [forwardMessage, setForwardMessage] = useState<any>(null);
 
-  // Thread state
-  const [threadParentMessage, setThreadParentMessage] = useState<Message | null>(null);
-  const [threadReplies, setThreadReplies] = useState<Message[]>([]);
-  const [isThreadOpen, setIsThreadOpen] = useState(false);
+  const {
+    threadParentMessage, threadReplies, setThreadReplies,
+    isThreadOpen, openThread, closeThread, sendThreadMessage,
+  } = useThreads({
+    ws,
+    currentUserId: currentUserId || currentUser,
+    currentUser,
+    activeRoomId,
+  });
 
   const {
     statuses, isStatusViewerOpen, setIsStatusViewerOpen, statusInitialIndex,
@@ -114,11 +121,7 @@ function App() {
   const [roomUnreadCounts, setRoomUnreadCounts] = useState<Record<string, number>>({});
   const [chatWallpaper, setChatWallpaper] = useState<string | null>(() => localStorage.getItem('chat-wallpaper'));
 
-  // Message drafts per room (localStorage)
-  const [messageDrafts, setMessageDrafts] = useState<Record<string, string>>(() => {
-    try { return JSON.parse(localStorage.getItem('chat-drafts') || '{}'); }
-    catch { return {}; }
-  });
+  const { messageDrafts, saveDraft } = useDrafts(activeRoomId, setCurrentMessage);
 
   // Offline message queue (persisted so messages survive a reload)
   const messageQueueRef = useRef<QueuedMessage[]>(loadQueuedMessages());
@@ -498,11 +501,7 @@ function App() {
     setCurrentMessage(value);
     // Save draft to localStorage
     if (activeRoomId) {
-      setMessageDrafts(prev => {
-        const updated = { ...prev, [activeRoomId]: value };
-        localStorage.setItem('chat-drafts', JSON.stringify(updated));
-        return updated;
-      });
+      saveDraft(activeRoomId, value);
     }
     if (!ws || !activeChatUserId) return;
     if (typingRef.current) clearTimeout(typingRef.current);
@@ -519,16 +518,6 @@ function App() {
       }));
     }, 2000);
   };
-
-  // Restore draft when switching rooms
-  useEffect(() => {
-    const draft = messageDrafts[activeRoomId];
-    if (draft) {
-      setCurrentMessage(draft);
-    } else {
-      setCurrentMessage('');
-    }
-  }, [activeRoomId]);
 
   // Save message
   const handleSaveMessage = (messageId: string, content: string, senderName: string, roomId: string) => {
@@ -597,42 +586,6 @@ function App() {
       window.removeEventListener('drop', handleDrop);
     };
   }, []);
-
-  // Thread handlers
-  const handleOpenThread = (message: Message) => {
-    setThreadParentMessage(message);
-    setThreadReplies([]);
-    setIsThreadOpen(true);
-  };
-
-  const handleCloseThread = () => {
-    setThreadParentMessage(null);
-    setThreadReplies([]);
-    setIsThreadOpen(false);
-  };
-
-  const handleSendThreadMessage = (content: string) => {
-    if (!ws || !threadParentMessage || !content.trim()) return;
-    const threadId = threadParentMessage.id;
-    ws.send(JSON.stringify({
-      type: 'message',
-      content: content,
-      senderId: currentUserId || currentUser,
-      senderName: currentUser,
-      roomId: activeRoomId,
-      msgType: 'text',
-      threadId: threadId,
-    }));
-    setThreadReplies(prev => [...prev, {
-      id: Date.now().toString(),
-      senderId: currentUserId || currentUser,
-      senderName: currentUser,
-      content,
-      timestamp: new Date(),
-      isSelf: true,
-      type: 'text',
-    }]);
-  };
 
   const handleFileDrop = (file: File) => {
     handleFileUpload(file);
@@ -871,7 +824,7 @@ function App() {
             users={users.map(u => ({ id: u.id, name: u.name, avatar: u.avatar }))}
             wallpaper={chatWallpaper || undefined}
             onReply={(msg) => { setReplyToMsg(msg); }}
-            onOpenThread={(msg) => { handleOpenThread(msg); }}
+            onOpenThread={openThread}
             onForward={(msg) => { setForwardMessage(msg); setForwardDialogOpen(true); }}
             onTranslate={(id, content) => {}}
             onSave={handleSaveMessage}
@@ -881,11 +834,7 @@ function App() {
             connectionStatus={connectionStatus}
             draftMessage={messageDrafts[activeRoomId] || ''}
             onDraftChange={(roomId, value) => {
-              setMessageDrafts(prev => {
-                const updated = { ...prev, [roomId]: value };
-                localStorage.setItem('chat-drafts', JSON.stringify(updated));
-                return updated;
-              });
+              saveDraft(roomId, value);
             }}
             readReceipts={readReceipts}
             hasMoreMessages={hasMoreMessages}
@@ -907,8 +856,8 @@ function App() {
           isOpen={isThreadOpen}
           parentMessage={threadParentMessage ? { id: threadParentMessage.id, senderName: threadParentMessage.senderName, content: threadParentMessage.content } : null}
           replies={threadReplies}
-          onClose={handleCloseThread}
-          onSendReply={handleSendThreadMessage}
+          onClose={closeThread}
+          onSendReply={sendThreadMessage}
           currentUser={{ id: currentUserId || currentUser, name: currentUser, avatar: currentUserAvatar }}
         />
 
