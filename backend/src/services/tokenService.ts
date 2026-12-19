@@ -226,7 +226,7 @@ class TokenService {
 
 export const tokenService = new TokenService();
 
-// Run cleanup every hour
+// Run cleanup every hour (unref so it never keeps the process alive, e.g. in tests)
 setInterval(() => {
   tokenService.cleanupExpiredSessions();
-}, 60 * 60 * 1000);
+}, 60 * 60 * 1000).unref();

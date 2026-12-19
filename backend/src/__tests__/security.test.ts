@@ -1,46 +1,41 @@
 import { mfaService } from '../services/mfaService';
 import { tokenService } from '../services/tokenService';
 import { passkeyService } from '../services/passkeyService';
+import { validateClientMessage } from '../ws/validate';
 
-// Mock supabase
-jest.mock('@supabase/supabase-js', () => ({
-  createClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          single: () => Promise.resolve({ data: null, error: null }),
-          maybeSingle: () => Promise.resolve({ data: null, error: null }),
-          order: () => ({
-            limit: () => Promise.resolve({ data: [], error: null }),
-            single: () => Promise.resolve({ data: null, error: null }),
-          }),
-        }),
-        insert: () => ({
-          select: () => ({
-            single: () => Promise.resolve({ data: { id: 'mock-id' }, error: null }),
-          }),
-        }),
-        update: () => ({
-          eq: () => Promise.resolve({ data: null, error: null }),
-        }),
-        delete: () => ({
-          eq: () => Promise.resolve({ data: null, error: null }),
-        }),
-        upsert: () => ({
-          select: () => ({
-            single: () => Promise.resolve({ data: { id: 'mock-id' }, error: null }),
-          }),
-        }),
-      }),
+// Mock supabase with a chainable query builder
+jest.mock('@supabase/supabase-js', () => {
+  const emptyResult = { data: null, error: null };
+  const builder: any = {
+    select: () => builder,
+    insert: () => builder,
+    update: () => builder,
+    delete: () => builder,
+    upsert: () => builder,
+    eq: () => builder,
+    neq: () => builder,
+    order: () => builder,
+    limit: () => builder,
+    gte: () => builder,
+    lte: () => builder,
+    is: () => builder,
+    in: () => builder,
+    single: () => Promise.resolve({ data: { id: 'mock-id' }, error: null }),
+    maybeSingle: () => Promise.resolve(emptyResult),
+    then: (resolve: any, reject: any) => Promise.resolve(emptyResult).then(resolve, reject),
+  };
+  return {
+    createClient: () => ({
+      from: () => builder,
       storage: {
         from: () => ({
-          upload: () => Promise.resolve({ data: null, error: null }),
+          upload: () => Promise.resolve(emptyResult),
           getPublicUrl: () => ({ data: { publicUrl: 'https://example.com/file' } }),
         }),
       },
     }),
-  }),
-}));
+  };
+});
 
 jest.mock('speakeasy', () => ({
   generateSecret: () => ({
@@ -161,15 +156,25 @@ describe('Security Audit & Rate Limiting', () => {
   });
 });
 
-describe('Encryption Standards', () => {
-  it('should use AES-256 for message encryption', () => {
-    const EncryptionKey = import.meta?.env?.VITE_ENCRYPTION_KEY || 'Concierge-Core-Secure-V1-Protocol-Key-7749';
-    expect(EncryptionKey.length).toBeGreaterThanOrEqual(32);
+describe('WebSocket payload validation', () => {
+  it('rejects unknown message types', () => {
+    expect(validateClientMessage(JSON.stringify({ type: 'evil' })).ok).toBe(false);
   });
 
-  it('should use ECDH P-256 for key exchange', () => {
-    const curveName = 'P-256';
-    expect(curveName).toBeDefined();
-    expect(curveName).toMatch(/^P-/);
+  it('rejects malformed JSON', () => {
+    expect(validateClientMessage('not json').ok).toBe(false);
+  });
+
+  it('accepts a valid message payload', () => {
+    const result = validateClientMessage(JSON.stringify({ type: 'message', roomId: 'general', content: 'hi' }));
+    expect(result.ok).toBe(true);
+  });
+
+  it('rejects a message without a room', () => {
+    expect(validateClientMessage(JSON.stringify({ type: 'message', content: 'hi' })).ok).toBe(false);
+  });
+
+  it('rejects a join with an unexpected field', () => {
+    expect(validateClientMessage(JSON.stringify({ type: 'join', userName: 'x', admin: true })).ok).toBe(false);
   });
 });
