@@ -107,7 +107,7 @@ function App() {
 
   const {
     statuses, isStatusViewerOpen, setIsStatusViewerOpen, statusInitialIndex,
-    openStatusForUser, handleViewStatus, handleCreateStatus, handleMarkStatusViewed,
+    openStatusForUser, loadStatuses, handleViewStatus, handleCreateStatus, handleMarkStatusViewed,
     activeUserHasStatus, viewerStatuses, statusUsers,
   } = useStatuses({
     activeChatUserId,
@@ -116,6 +116,10 @@ function App() {
     currentUser,
     currentUserAvatar,
   });
+
+  useEffect(() => {
+    if (users.length > 0) loadStatuses(users);
+  }, [users.length]);
 
   // Unread count state
   const [roomUnreadCounts, setRoomUnreadCounts] = useState<Record<string, number>>({});
@@ -576,7 +580,12 @@ function App() {
   useEffect(() => {
     const handleDragOver = (e: DragEvent) => { e.preventDefault(); setIsDragging(true); };
     const handleDragLeave = (e: DragEvent) => { e.preventDefault(); setIsDragging(false); };
-    const handleDrop = (e: DragEvent) => { e.preventDefault(); setIsDragging(false); };
+    const handleDrop = (e: DragEvent) => {
+      e.preventDefault();
+      setIsDragging(false);
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleFileUpload(file);
+    };
     window.addEventListener('dragover', handleDragOver);
     window.addEventListener('dragleave', handleDragLeave);
     window.addEventListener('drop', handleDrop);

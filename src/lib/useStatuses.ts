@@ -1,5 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { API_BASE_URL } from './api';
+
+interface Operator {
+  id: string;
+  name: string;
+  avatar?: string;
+}
 
 interface UseStatusesOptions {
   activeChatUserId: string | null;
@@ -22,6 +28,40 @@ export function useStatuses({
   const [isStatusViewerOpen, setIsStatusViewerOpen] = useState(false);
   const [statuses, setStatuses] = useState<any[]>([]);
   const [statusInitialIndex, setStatusInitialIndex] = useState(0);
+  const loadedRef = useRef(false);
+
+  const loadStatuses = async (operators: Operator[]) => {
+    if (loadedRef.current) return;
+    loadedRef.current = true;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/status`, { credentials: 'include' });
+      if (!res.ok) return;
+      const rows = await res.json();
+      setStatuses((prev) => {
+        // Keep anything created locally in this session.
+        const localIds = new Set(prev.map((s) => s.id));
+        const mapped = (rows || [])
+          .filter((row: any) => !localIds.has(String(row.id)))
+          .map((row: any) => {
+            const operator = operators.find((o) => o.id === row.user_id);
+            return {
+              id: String(row.id),
+              userId: row.user_id,
+              userName: operator?.name || 'Operator',
+              userAvatar: operator?.avatar,
+              content: row.content || '',
+              mediaUrl: row.media_url,
+              type: row.media_url ? 'image' : 'text',
+              timestamp: new Date(row.created_at),
+              expiresAt: new Date(row.expires_at),
+              viewed: false,
+              viewers: [],
+            };
+          });
+        return [...prev, ...mapped];
+      });
+    } catch {}
+  };
 
   const openStatusForUser = (userId: string) => {
     const userStatuses = statuses.filter((s) => s.userId === userId);
@@ -80,6 +120,7 @@ export function useStatuses({
     setIsStatusViewerOpen,
     statusInitialIndex,
     openStatusForUser,
+    loadStatuses,
     handleViewStatus,
     handleCreateStatus,
     handleMarkStatusViewed,
