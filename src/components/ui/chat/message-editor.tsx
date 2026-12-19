@@ -300,19 +300,21 @@ export const ScheduleMessage: React.FC<ScheduleMessageProps> = ({
     const now = new Date();
 
     switch (selectedTime) {
-      case 'tomorrow':
+      case 'tomorrow': {
         const tomorrow = new Date(now);
         tomorrow.setDate(tomorrow.getDate() + 1);
         tomorrow.setHours(9, 0, 0, 0);
         return tomorrow;
+      }
 
-      case 'nextweek':
+      case 'nextweek': {
         const nextWeek = new Date(now);
         nextWeek.setDate(nextWeek.getDate() + 7);
         nextWeek.setHours(9, 0, 0, 0);
         return nextWeek;
+      }
 
-      case 'custom':
+      case 'custom': {
         if (!customDate || !customTime) {
           setError('Please select both date and time');
           return null;
@@ -323,6 +325,7 @@ export const ScheduleMessage: React.FC<ScheduleMessageProps> = ({
           return null;
         }
         return custom;
+      }
 
       default:
         return null;

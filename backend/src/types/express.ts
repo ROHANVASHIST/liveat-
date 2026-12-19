@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-namespace */
 import 'express-session';
 
 declare global {

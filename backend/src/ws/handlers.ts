@@ -683,13 +683,6 @@ wss.on('connection', (ws, req) => {
           userId: message.userId,
         });
       }
-    } else if (message.type === 'call:offer' || message.type === 'call:answer' || message.type === 'call:ice-candidate') {
-      sendToUser(message.targetId, {
-        type: message.type,
-        callId: message.callId,
-        userId: message.userId,
-        data: message.data,
-      });
     }
   });
 

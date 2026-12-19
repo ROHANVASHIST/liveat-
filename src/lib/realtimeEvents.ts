@@ -49,7 +49,7 @@ export function handleRealtimeEvent(data: any, deps: RealtimeDeps) {
             [data.roomId || 'unknown']: (prev[data.roomId || 'unknown'] || 0) + 1,
           }));
           break;
-        case 'message':
+        case 'message': {
           const isThreadMsg = data.threadId;
           if (isThreadMsg && deps.threadParentMessage) {
             deps.setThreadReplies(prev => [...prev, {
@@ -96,6 +96,7 @@ export function handleRealtimeEvent(data: any, deps: RealtimeDeps) {
             }, 2000);
           }
           break;
+        }
         case 'message_history':
           deps.setMessages(data.messages.map((msg: any) => ({
             id: msg.id,

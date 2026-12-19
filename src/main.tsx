@@ -15,7 +15,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 if ('serviceWorker' in navigator) {
   // Permanently unregister any ghost service workers that were aggressively caching the old UI.
   navigator.serviceWorker.getRegistrations().then(function(registrations) {
-    for(let registration of registrations) {
+    for(const registration of registrations) {
       registration.unregister().then(
         function(boolean) {
           console.log('Ghost cache cleared. SW unregistered.', boolean);

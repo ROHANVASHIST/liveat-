@@ -19,11 +19,14 @@ export const notificationService = {
    */
   async getOrCreateSettings(userId: string) {
     try {
-      let { data: settings, error } = await supabase
+      const response = await supabase
         .from('notification_settings')
         .select('*')
         .eq('user_id', userId)
         .maybeSingle();
+
+      let settings = response.data;
+      const error = response.error;
 
       if (error && error.code !== 'PGRST116') throw error;
 

@@ -42,3 +42,10 @@ jobs:
       - name: Test backend
         working-directory: backend
         run: npm test
+
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Lint backend
+        working-directory: backend
+        run: npm run lint
