@@ -6,13 +6,9 @@ import { validateClientMessage } from './validate';
 import { decryptLegacyContent, migrateLegacyMessages } from '../lib/legacyMessages';
 import { clients, broadcastToAll, getOnlineUsers, broadcastUserCount, broadcastOnlineUsers, sendToUser, sendToRoom, notifyUnread } from './hub';
 import { callService } from '../services/callService';
+import { realtimeStateService } from '../services/realtimeStateService';
 
 // In-memory stores for realtime-only features (move to a database next).
-const savedMessages = new Map<string, any>();
-const pinnedConversations = new Map<string, any>();
-const roomMuteSettings = new Map<string, any>();
-const messageReminders = new Map<string, any>();
-const userStatuses = new Map<string, { userId: string; status: string; statusText: string }>();
 
 export function registerWebSocketHandlers(wss: WebSocketServer) {
 const WS_RATE_LIMIT = {
@@ -457,6 +453,7 @@ wss.on('connection', (ws, req) => {
     } else if (message.type === 'user:status') {
       const client = clients.get(clientId);
       if (client) {
+        await realtimeStateService.setStatus(client.id, message.status, message.statusText || '');
         broadcastToAll({
           type: 'user:status',
           userId: client.id,
@@ -468,107 +465,75 @@ wss.on('connection', (ws, req) => {
     } else if (message.type === 'conversation:pin') {
       const client = clients.get(clientId);
       if (client) {
-        pinnedConversations.set(`${client.id}_${message.conversationId}`, {
+        await realtimeStateService.pinConversation({
           userId: client.id,
           conversationId: message.conversationId,
           conversationName: message.conversationName,
-          pinnedAt: new Date().toISOString(),
         });
       }
     } else if (message.type === 'conversation:unpin') {
       const client = clients.get(clientId);
       if (client) {
-        pinnedConversations.delete(`${client.id}_${message.conversationId}`);
+        await realtimeStateService.unpinConversation(client.id, message.conversationId);
       }
     } else if (message.type === 'message:save') {
       const client = clients.get(clientId);
       if (client) {
-        savedMessages.set(`${client.id}_${message.messageId}`, {
+        await realtimeStateService.saveMessage({
           userId: client.id,
           messageId: message.messageId,
           content: message.content,
           senderName: message.senderName,
           roomId: message.roomId,
-          savedAt: new Date().toISOString(),
         });
         ws.send(JSON.stringify({ type: 'message:saved', messageId: message.messageId }));
       }
     } else if (message.type === 'message:unsave') {
       const client = clients.get(clientId);
       if (client) {
-        savedMessages.delete(`${client.id}_${message.messageId}`);
+        await realtimeStateService.unsaveMessage(client.id, message.messageId);
         ws.send(JSON.stringify({ type: 'message:unsaved', messageId: message.messageId }));
       }
     } else if (message.type === 'message:remind') {
       const client = clients.get(clientId);
       if (client) {
         const remindAt = new Date(Date.now() + (message.minutes || 5) * 60 * 1000);
-        messageReminders.set(`${client.id}_${message.messageId}`, {
+        await realtimeStateService.addReminder({
           userId: client.id,
           messageId: message.messageId,
           content: message.content,
           senderName: message.senderName,
           roomId: message.roomId,
-          remindAt,
+          remindAt: remindAt.toISOString(),
         });
         setTimeout(() => {
-          const reminder = messageReminders.get(`${client.id}_${message.messageId}`);
-          if (reminder) {
-            sendToUser(client!.id, {
-              type: 'message:reminder',
-              messageId: reminder.messageId,
-              content: reminder.content,
-              senderName: reminder.senderName,
-              roomId: reminder.roomId,
-            });
-            messageReminders.delete(`${client.id}_${message.messageId}`);
-          }
+          sendToUser(client!.id, {
+            type: 'message:reminder',
+            messageId: message.messageId,
+            content: message.content,
+            senderName: message.senderName,
+            roomId: message.roomId,
+          });
+          realtimeStateService.markReminderDelivered(client!.id, message.messageId);
         }, message.minutes * 60 * 1000);
         ws.send(JSON.stringify({ type: 'message:reminder_set', messageId: message.messageId, minutes: message.minutes }));
-      }
-    } else if (message.type === 'room:mute') {
-      const client = clients.get(clientId);
-      if (client) {
-        roomMuteSettings.set(`${client.id}_${message.roomId}`, {
-          userId: client.id,
-          roomId: message.roomId,
-          muted: message.muted,
-          duration: message.duration || 'always',
-          mutedAt: new Date().toISOString(),
-        });
-        ws.send(JSON.stringify({ type: 'room:muted', roomId: message.roomId, muted: message.muted }));
       }
     } else if (message.type === 'init:saved') {
       const client = clients.get(clientId);
       if (client) {
-        const userSaved: any[] = [];
-        savedMessages.forEach((s) => {
-          if (s.userId === client!.id) userSaved.push(s);
-        });
+        const userSaved = await realtimeStateService.getSaved(client.id);
         ws.send(JSON.stringify({ type: 'saved:messages', messages: userSaved }));
       }
     } else if (message.type === 'init:pinned') {
       const client = clients.get(clientId);
       if (client) {
-        const userPinned: any[] = [];
-        pinnedConversations.forEach((p) => {
-          if (p.userId === client!.id) userPinned.push(p);
-        });
+        const userPinned = await realtimeStateService.getPinned(client.id);
         ws.send(JSON.stringify({ type: 'pinned:conversations', conversations: userPinned }));
-      }
-    } else if (message.type === 'init:muted') {
-      const client = clients.get(clientId);
-      if (client) {
-        const userMuted: any[] = [];
-        roomMuteSettings.forEach((m) => {
-          if (m.userId === client!.id) userMuted.push(m);
-        });
-        ws.send(JSON.stringify({ type: 'muted:rooms', mutedRooms: userMuted }));
       }
     } else if (message.type === 'init:status') {
       const client = clients.get(clientId);
       if (client) {
-        const userStatus = userStatuses.get(client.id);
+        const userStatus = await realtimeStateService.getStatus(client.id);
         ws.send(JSON.stringify({
           type: 'user:current_status',
           status: userStatus?.status || 'online',
@@ -708,4 +673,23 @@ wss.on('connection', (ws, req) => {
     console.error('WebSocket error:', error);
   });
 });
+
+  // Reschedule persisted reminders after a restart.
+  (async () => {
+    const pending = await realtimeStateService.getPendingReminders();
+    for (const reminder of pending) {
+      const delay = new Date(reminder.remindAt).getTime() - Date.now();
+      if (delay <= 0) continue;
+      setTimeout(() => {
+        sendToUser(reminder.userId, {
+          type: 'message:reminder',
+          messageId: reminder.messageId,
+          content: reminder.content,
+          senderName: reminder.senderName,
+          roomId: reminder.roomId,
+        });
+        realtimeStateService.markReminderDelivered(reminder.userId, reminder.messageId);
+      }, delay);
+    }
+  })();
 }
