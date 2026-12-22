@@ -216,6 +216,9 @@ export function handleRealtimeEvent(data: any, deps: RealtimeDeps) {
         case 'message:saved':
           deps.setSavedMessages(prev => new Set(prev).add(data.messageId));
           break;
+        case 'saved:messages':
+          deps.setSavedMessages(new Set((data.messages || []).map((m: any) => m.messageId)));
+          break;
         case 'message:unsaved':
           deps.setSavedMessages(prev => { const next = new Set(prev); next.delete(data.messageId); return next; });
           break;
