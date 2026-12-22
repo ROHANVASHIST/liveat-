@@ -36,6 +36,33 @@ router.get('/messages/search', requireAuth, async (req, res) => {
 });
 
 // ============================================
+// FEATURE: THREAD REPLIES
+// ============================================
+router.get('/messages/:messageId/replies', requireAuth, async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('messages')
+      .select('*')
+      .eq('thread_id', req.params.messageId)
+      .order('created_at', { ascending: true });
+
+    if (error) throw error;
+
+    res.json((data || []).map((msg: any) => ({
+      id: msg.id,
+      senderId: msg.sender_id,
+      senderName: msg.sender_name,
+      content: msg.content,
+      timestamp: msg.created_at,
+      msgType: msg.message_type,
+      mediaUrl: msg.media_url,
+    })));
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to fetch thread replies' });
+  }
+});
+
+// ============================================
 // FEATURE: MESSAGE PINNING
 // ============================================
 router.post('/messages/:messageId/pin', async (req, res) => {

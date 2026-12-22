@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Message } from './chat';
+import { API_BASE_URL } from './api';
 
 interface UseThreadsOptions {
   ws: WebSocket | null;
@@ -16,10 +17,25 @@ export function useThreads({ ws, currentUserId, currentUser, activeRoomId }: Use
   const [threadReplies, setThreadReplies] = useState<Message[]>([]);
   const [isThreadOpen, setIsThreadOpen] = useState(false);
 
-  const openThread = (message: Message) => {
+  const openThread = async (message: Message) => {
     setThreadParentMessage(message);
     setThreadReplies([]);
     setIsThreadOpen(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/messages/${message.id}/replies`, { credentials: 'include' });
+      if (!res.ok) return;
+      const rows = await res.json();
+      setThreadReplies((rows || []).map((msg: any) => ({
+        id: msg.id,
+        senderId: msg.senderId,
+        senderName: msg.senderName,
+        content: msg.content,
+        timestamp: new Date(msg.timestamp),
+        isSelf: msg.senderId === currentUserId,
+        type: (msg.msgType || 'text') as 'text' | 'image' | 'file',
+        mediaUrl: msg.mediaUrl,
+      })));
+    } catch {}
   };
 
   const closeThread = () => {
@@ -40,15 +56,6 @@ export function useThreads({ ws, currentUserId, currentUser, activeRoomId }: Use
       msgType: 'text',
       threadId,
     }));
-    setThreadReplies((prev) => [...prev, {
-      id: Date.now().toString(),
-      senderId: currentUserId,
-      senderName: currentUser,
-      content,
-      timestamp: new Date(),
-      isSelf: true,
-      type: 'text',
-    }]);
   };
 
   return {

@@ -232,11 +232,26 @@ wss.on('connection', (ws, req) => {
         if (replyTo) {
           insertData.reply_to_msg_id = replyTo.id;
         }
-        const { data: msg } = await supabase
+        if (message.threadId) {
+          insertData.thread_id = message.threadId;
+        }
+
+        let { data: msg, error: insertError } = await supabase
           .from('messages')
           .insert(insertData)
           .select()
           .single();
+
+        if (insertError && message.threadId) {
+          // thread_id column not migrated yet: never drop the message.
+          delete insertData.thread_id;
+          ({ data: msg, error: insertError } = await supabase
+            .from('messages')
+            .insert(insertData)
+            .select()
+            .single());
+        }
+
         savedMessage = msg;
       } catch (e) {
         // messages table might not exist
@@ -254,6 +269,7 @@ wss.on('connection', (ws, req) => {
         msgType: msgType,
         mediaUrl: mediaUrl,
         replyTo: replyTo,
+        threadId: message.threadId,
         isForwarded: message.isForwarded || false,
       }, hiddenUserIds);
       notifyUnread(message.roomId, senderId, senderName, hiddenUserIds);
@@ -317,6 +333,8 @@ wss.on('connection', (ws, req) => {
       } catch (e) {
         // messages table might not exist
       }
+      // Thread replies belong to the thread panel, not the main room.
+      messages = messages.filter((m) => !m.thread_id);
 
       const relationships = await blockService.getUserBlockingRelationships(client.id);
       const hiddenUserIds = new Set([...relationships.blocked, ...relationships.blockedBy]);
@@ -365,6 +383,7 @@ wss.on('connection', (ws, req) => {
       } catch (e) {
         // messages table might not exist
       }
+      older = older.filter((m) => !m.thread_id);
 
       const relationships = await blockService.getUserBlockingRelationships(client.id);
       const hiddenUserIds = new Set([...relationships.blocked, ...relationships.blockedBy]);
