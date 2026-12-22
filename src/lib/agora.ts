@@ -1,10 +1,19 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
-import AgoraRTC, {
+import type {
   IAgoraRTCClient, ILocalAudioTrack, ILocalVideoTrack,
   IRemoteAudioTrack, IRemoteVideoTrack, UID,
 } from 'agora-rtc-sdk-ng';
 
 const APP_ID = import.meta.env.VITE_AGORA_APP_ID || '';
+
+// The Agora SDK is ~1.5 MB, so it is loaded on demand rather than at startup.
+let agoraModulePromise: Promise<any> | null = null;
+function loadAgora(): Promise<any> {
+  if (!agoraModulePromise) {
+    agoraModulePromise = import('agora-rtc-sdk-ng').then((mod: any) => mod.default ?? mod);
+  }
+  return agoraModulePromise;
+}
 
 interface RemoteUserTracks {
   audio?: IRemoteAudioTrack;
@@ -28,19 +37,26 @@ export function useAgora(callbacks?: AgoraCallbacks) {
   const [isScreenSharing, setIsScreenSharing] = useState(false);
 
   useEffect(() => {
-    const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
-    clientRef.current = client;
+    // Preload the SDK so the call UI opens fast; it stays out of the initial bundle.
+    loadAgora().catch(() => {});
+  }, []);
 
-    client.on('user-joined', (user) => {
+  // Creates the Agora client on first use and wires its events.
+  const ensureClient = useCallback(async (): Promise<IAgoraRTCClient> => {
+    if (clientRef.current) return clientRef.current;
+    const AgoraRTC = await loadAgora();
+    const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
+
+    client.on('user-joined', (user: any) => {
       callbacks?.onRemoteUserJoined?.(user.uid);
     });
 
-    client.on('user-left', (user) => {
+    client.on('user-left', (user: any) => {
       remoteTracksRef.current.delete(user.uid);
       callbacks?.onRemoteUserLeft?.(user.uid);
     });
 
-    client.on('user-published', async (user, mediaType) => {
+    client.on('user-published', async (user: any, mediaType: any) => {
       await client.subscribe(user, mediaType);
       const tracks = remoteTracksRef.current.get(user.uid) || {};
       if (mediaType === 'audio') {
@@ -52,7 +68,7 @@ export function useAgora(callbacks?: AgoraCallbacks) {
       callbacks?.onRemoteTrackReady?.(user.uid, mediaType as 'audio' | 'video');
     });
 
-    client.on('user-unpublished', (user, mediaType) => {
+    client.on('user-unpublished', (user: any, mediaType: any) => {
       const tracks = remoteTracksRef.current.get(user.uid);
       if (tracks) {
         if (mediaType === 'audio') delete tracks.audio;
@@ -63,9 +79,8 @@ export function useAgora(callbacks?: AgoraCallbacks) {
       }
     });
 
-    return () => {
-      client.removeAllListeners();
-    };
+    clientRef.current = client;
+    return client;
   }, []);
 
   const joinChannel = useCallback(async (channel: string, video: boolean) => {
@@ -77,6 +92,9 @@ export function useAgora(callbacks?: AgoraCallbacks) {
     joinedRef.current = true;
 
     try {
+      const AgoraRTC = await loadAgora();
+      const client = await ensureClient();
+
       const audioTrack = await AgoraRTC.createMicrophoneAudioTrack();
       localAudioTrackRef.current = audioTrack;
 
@@ -89,8 +107,8 @@ export function useAgora(callbacks?: AgoraCallbacks) {
         localVideoTrackRef.current = videoTrack;
       }
 
-      await clientRef.current!.join(APP_ID, channel, null, null);
-      await clientRef.current!.publish(
+      await client.join(APP_ID, channel, null, null);
+      await client.publish(
         video ? [audioTrack, videoTrack!] : [audioTrack]
       );
 
@@ -160,6 +178,7 @@ export function useAgora(callbacks?: AgoraCallbacks) {
   const startScreenShare = useCallback(async () => {
     if (!clientRef.current || !joinedRef.current) return false;
     try {
+      const AgoraRTC = await loadAgora();
       const screenTrack = await AgoraRTC.createScreenVideoTrack({}, 'auto');
       screenVideoTrackRef.current = screenTrack;
 
@@ -185,6 +204,7 @@ export function useAgora(callbacks?: AgoraCallbacks) {
   const stopScreenShare = useCallback(async () => {
     if (!clientRef.current || !joinedRef.current || !screenVideoTrackRef.current) return;
     try {
+      const AgoraRTC = await loadAgora();
       const screenTrack = screenVideoTrackRef.current;
       if (Array.isArray(screenTrack)) {
         await clientRef.current.unpublish(screenTrack[0]);
