@@ -6,6 +6,7 @@ import { validateClientMessage } from './validate';
 import { decryptLegacyContent, migrateLegacyMessages } from '../lib/legacyMessages';
 import { clients, broadcastToAll, getOnlineUsers, broadcastUserCount, broadcastOnlineUsers, sendToUser, sendToRoom, notifyUnread } from './hub';
 import { callService } from '../services/callService';
+import { blockService } from '../services/blockService';
 import { realtimeStateService } from '../services/realtimeStateService';
 
 // In-memory stores for realtime-only features (move to a database next).
@@ -165,6 +166,10 @@ wss.on('connection', (ws, req) => {
       // Identity always comes from the joined connection, never from the payload.
       const senderId = client.id;
       const senderName = client.name;
+
+      // Hide the message from anyone with a block relationship (either direction).
+      const relationships = await blockService.getUserBlockingRelationships(senderId);
+      const hiddenUserIds = new Set([...relationships.blocked, ...relationships.blockedBy]);
       
       let mediaUrl = message.mediaUrl;
       let mediaStoragePath: string | null = null;
@@ -250,8 +255,8 @@ wss.on('connection', (ws, req) => {
         mediaUrl: mediaUrl,
         replyTo: replyTo,
         isForwarded: message.isForwarded || false,
-      });
-      notifyUnread(message.roomId, senderId, senderName);
+      }, hiddenUserIds);
+      notifyUnread(message.roomId, senderId, senderName, hiddenUserIds);
     } else if (message.type === 'read_receipt') {
       const client = clients.get(clientId);
       if (!client) return;
@@ -313,6 +318,10 @@ wss.on('connection', (ws, req) => {
         // messages table might not exist
       }
 
+      const relationships = await blockService.getUserBlockingRelationships(client.id);
+      const hiddenUserIds = new Set([...relationships.blocked, ...relationships.blockedBy]);
+      messages = messages.filter((m) => !hiddenUserIds.has(m.sender_id));
+
       migrateLegacyMessages(messages);
       ws.send(JSON.stringify({
         type: 'message_history',
@@ -356,6 +365,10 @@ wss.on('connection', (ws, req) => {
       } catch (e) {
         // messages table might not exist
       }
+
+      const relationships = await blockService.getUserBlockingRelationships(client.id);
+      const hiddenUserIds = new Set([...relationships.blocked, ...relationships.blockedBy]);
+      older = older.filter((m) => !hiddenUserIds.has(m.sender_id));
 
       migrateLegacyMessages(older);
       ws.send(JSON.stringify({

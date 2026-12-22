@@ -75,17 +75,17 @@ export function sendToUser(userId: string, data: object): boolean {
 }
 
 /** Deliver a payload to every connection currently joined to a room. */
-export function sendToRoom(roomId: string, data: object) {
+export function sendToRoom(roomId: string, data: object, excludeUserIds?: Set<string>) {
   const message = JSON.stringify(data);
   clients.forEach((c) => {
-    if (c.roomId === roomId && c.ws.readyState === WebSocket.OPEN) {
+    if (c.roomId === roomId && c.ws.readyState === WebSocket.OPEN && !excludeUserIds?.has(c.id)) {
       c.ws.send(message);
     }
   });
 }
 
 /** Tell connections outside a room that there is new activity, without content. */
-export function notifyUnread(roomId: string, senderId: string, senderName: string) {
+export function notifyUnread(roomId: string, senderId: string, senderName: string, excludeUserIds?: Set<string>) {
   const message = JSON.stringify({
     type: 'message:unread',
     roomId,
@@ -94,7 +94,12 @@ export function notifyUnread(roomId: string, senderId: string, senderName: strin
     timestamp: new Date().toISOString(),
   });
   clients.forEach((c) => {
-    if (c.roomId !== roomId && c.id !== senderId && c.ws.readyState === WebSocket.OPEN) {
+    if (
+      c.roomId !== roomId &&
+      c.id !== senderId &&
+      c.ws.readyState === WebSocket.OPEN &&
+      !excludeUserIds?.has(c.id)
+    ) {
       c.ws.send(message);
     }
   });
