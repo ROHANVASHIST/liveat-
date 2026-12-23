@@ -1,4 +1,5 @@
 import React from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { ChatHeader } from './chat-header';
 import { ChatContainer } from './chat-container';
 import { ChatInput } from './chat-input';
@@ -193,12 +194,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const [showSearch, setShowSearch] = React.useState(false);
   const [activeFilter, setActiveFilter] = React.useState<'all' | 'media' | 'files' | 'pinned'>('all');
   const [showInfoPanel, setShowInfoPanel] = React.useState(false);
-  const messagesEndRef = React.useRef<HTMLDivElement>(null);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
 
   const handleExport = (format: 'txt' | 'json' = 'txt') => {
     const timestamp = new Date().toISOString().split('T')[0];
@@ -320,12 +316,45 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     return groups;
   };
 
-  const groupedMessages = groupByDate(filteredMessages);
+  const groupedMessages = React.useMemo(() => groupByDate(filteredMessages), [filteredMessages]);
   const pinnedMessages = messages.filter(m => m.isPinned).slice(0, 5);
 
+  type ChatRow =
+    | { kind: 'loadMore' }
+    | { kind: 'date'; date: string }
+    | { kind: 'message'; message: any };
+
+  const rows = React.useMemo<ChatRow[]>(() => {
+    const out: ChatRow[] = [];
+    if (hasMoreMessages && filteredMessages.length > 0) out.push({ kind: 'loadMore' });
+    for (const group of groupedMessages) {
+      out.push({ kind: 'date', date: group.date });
+      for (const message of group.messages) out.push({ kind: 'message', message });
+    }
+    return out;
+  }, [groupedMessages, hasMoreMessages, filteredMessages.length]);
+
+  const scrollContainerRef = React.useRef<HTMLDivElement>(null);
+  const rowVirtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () =>
+      (scrollContainerRef.current?.querySelector('[data-radix-scroll-area-viewport]') as HTMLElement) || null,
+    estimateSize: (index) =>
+      rows[index]?.kind === 'date' ? 40 : rows[index]?.kind === 'loadMore' ? 48 : 96,
+    overscan: 8,
+  });
+
+  const lastMessageIdRef = React.useRef<string | null>(null);
   React.useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+    const last = rows[rows.length - 1];
+    const lastId = last?.kind === 'message' ? last.message.id : null;
+    const viewport = scrollContainerRef.current?.querySelector('[data-radix-scroll-area-viewport]') as HTMLElement | null;
+    const nearBottom = viewport ? viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 200 : true;
+    if (lastId && lastId !== lastMessageIdRef.current && nearBottom) {
+      rowVirtualizer.scrollToIndex(rows.length - 1, { align: 'end' });
+    }
+    lastMessageIdRef.current = lastId;
+  }, [rows]);
 
   const roomWallpapers = React.useMemo(() => {
     try {
@@ -540,6 +569,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             </div>
           )}
 
+          <div ref={scrollContainerRef} className="flex-1 min-h-0 flex flex-col">
           <ChatContainer className="flex-1 px-8 py-4">
             <div className="flex flex-col gap-6">
               {filteredMessages.length === 0 ? (
@@ -589,80 +619,87 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                   </div>
                 )
               ) : (
-                <>
-                  {hasMoreMessages && filteredMessages.length > 0 && (
-                    <div className="flex justify-center">
-                      <button
-                        onClick={onLoadMore}
-                        disabled={loadingMore}
-                        className="text-[9px] uppercase tracking-widest text-primary/60 hover:text-primary font-bold py-2 px-4 border border-primary/20 hover:border-primary/40 transition-all duration-300"
+                <div style={{ height: rowVirtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
+                  {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                    const row = rows[virtualRow.index];
+                    if (!row) return null;
+                    return (
+                      <div
+                        key={virtualRow.key}
+                        data-index={virtualRow.index}
+                        ref={rowVirtualizer.measureElement}
+                        style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${virtualRow.start}px)` }}
                       >
-                        {loadingMore ? (
-                          <span className="flex items-center gap-2">
-                            <span className="w-3 h-3 border border-primary/30 border-t-primary rounded-full animate-spin" />
-                            Loading...
-                          </span>
-                        ) : (
-                          'Load earlier messages'
+                        {row.kind === 'loadMore' && (
+                          <div className="flex justify-center pb-4">
+                            <button
+                              onClick={onLoadMore}
+                              disabled={loadingMore}
+                              className="text-[9px] uppercase tracking-widest text-primary/60 hover:text-primary font-bold py-2 px-4 border border-primary/20 hover:border-primary/40 transition-all duration-300"
+                            >
+                              {loadingMore ? (
+                                <span className="flex items-center gap-2">
+                                  <span className="w-3 h-3 border border-primary/30 border-t-primary rounded-full animate-spin" />
+                                  Loading...
+                                </span>
+                              ) : (
+                                'Load earlier messages'
+                              )}
+                            </button>
+                          </div>
                         )}
-                      </button>
-                    </div>
-                  )}
-                  {groupedMessages.map((group) => (
-                  <React.Fragment key={group.date}>
-                    <div className="flex items-center gap-4 py-1">
-                      <div className="flex-1 h-[1px] bg-border/50" />
-                      <span className="text-[8px] uppercase tracking-[0.3em] text-muted-foreground font-bold shrink-0">
-                        {formatDateLabel(group.date)}
-                      </span>
-                      <div className="flex-1 h-[1px] bg-border/50" />
-                    </div>
-                    {group.messages.map((message) => (
-                      <div key={message.id} className={cn(
-                        "relative",
-                        bulkMode && "pl-10"
-                      )}>
-                        {bulkMode && (
-                          <button
-                            onClick={() => setSelectedMessages(prev => {
-                              const next = new Set(prev);
-                              if (next.has(message.id)) next.delete(message.id);
-                              else next.add(message.id);
-                              return next;
-                            })}
-                            className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-6 flex items-center justify-center border border-border hover:border-primary/50 transition-colors"
-                          >
-                            {selectedMessages.has(message.id) ? (
-                              <CheckSquare size={12} className="text-primary" />
-                            ) : (
-                              <Square size={12} className="text-muted-foreground" />
+                        {row.kind === 'date' && (
+                          <div className="flex items-center gap-4 py-2">
+                            <div className="flex-1 h-[1px] bg-border/50" />
+                            <span className="text-[8px] uppercase tracking-[0.3em] text-muted-foreground font-bold shrink-0">
+                              {formatDateLabel(row.date)}
+                            </span>
+                            <div className="flex-1 h-[1px] bg-border/50" />
+                          </div>
+                        )}
+                        {row.kind === 'message' && (
+                          <div className={cn('relative pb-4', bulkMode && 'pl-10')}>
+                            {bulkMode && (
+                              <button
+                                onClick={() => setSelectedMessages(prev => {
+                                  const next = new Set(prev);
+                                  if (next.has(row.message.id)) next.delete(row.message.id);
+                                  else next.add(row.message.id);
+                                  return next;
+                                })}
+                                className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-6 flex items-center justify-center border border-border hover:border-primary/50 transition-colors"
+                              >
+                                {selectedMessages.has(row.message.id) ? (
+                                  <CheckSquare size={12} className="text-primary" />
+                                ) : (
+                                  <Square size={12} className="text-muted-foreground" />
+                                )}
+                              </button>
                             )}
-                          </button>
+                            <Message
+                              message={row.message}
+                              currentUser={currentUser}
+                              onReaction={(emoji) => onReaction?.(row.message.id, emoji)}
+                              onPin={() => onPinMessage?.(row.message.id)}
+                              onReply={onReply ? () => onReply(row.message) : undefined}
+                              onOpenThread={onOpenThread ? () => onOpenThread(row.message) : undefined}
+                              onForward={onForward ? () => onForward(row.message) : undefined}
+                              onTranslate={onTranslate}
+                              onSave={onSave ? (id, content, senderName) => onSave(id, content, senderName, roomName) : undefined}
+                              isSaved={savedMessages?.has(row.message.id)}
+                              onRemind={onRemind}
+                              readReceipts={readReceipts[row.message.id]}
+                            />
+                          </div>
                         )}
-                        <Message
-                          key={message.id}
-                          message={message}
-                          currentUser={currentUser}
-                          onReaction={(emoji) => onReaction?.(message.id, emoji)}
-                          onPin={() => onPinMessage?.(message.id)}
-                          onReply={onReply ? () => onReply(message) : undefined}
-                          onOpenThread={onOpenThread ? () => onOpenThread(message) : undefined}
-                          onForward={onForward ? () => onForward(message) : undefined}
-                          onTranslate={onTranslate}
-                          onSave={onSave ? (id, content, senderName) => onSave(id, content, senderName, roomName) : undefined}
-                          isSaved={savedMessages?.has(message.id)}
-                          onRemind={onRemind}
-                          readReceipts={readReceipts[message.id]}
-                        />
                       </div>
-                    ))}
-                  </React.Fragment>
-                ))}
-                </>
+                    );
+                  })}
+                </div>
               )}
-              <div ref={messagesEndRef} className="h-4" />
             </div>
           </ChatContainer>
+          </div>
 
           {/* Bulk Action Bar */}
           {bulkMode && (
