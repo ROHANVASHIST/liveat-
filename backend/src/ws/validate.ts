@@ -52,6 +52,7 @@ const messageSchema = z.object({
   replyTo: replyToSchema.optional(),
   isForwarded: z.boolean().optional(),
   threadId: z.string().max(200).optional(),
+  targetId: z.string().max(200).optional(),
   // Accepted for backwards compatibility; the server ignores these.
   senderId: z.string().max(200).optional(),
   senderName: z.string().max(200).optional(),

@@ -13,14 +13,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 );
 
 if ('serviceWorker' in navigator) {
-  // Permanently unregister any ghost service workers that were aggressively caching the old UI.
+  // Remove stale service workers from older builds, but keep ours (sw.js).
   navigator.serviceWorker.getRegistrations().then(function(registrations) {
-    for(const registration of registrations) {
-      registration.unregister().then(
-        function(boolean) {
-          console.log('Ghost cache cleared. SW unregistered.', boolean);
-        }
-      );
+    for (const registration of registrations) {
+      if (registration.active?.scriptURL?.endsWith('/sw.js')) continue;
+      registration.unregister().then(function(boolean) {
+        console.log('Stale service worker unregistered.', boolean);
+      });
     }
   });
 }

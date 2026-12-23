@@ -7,6 +7,7 @@ import { decryptLegacyContent, migrateLegacyMessages } from '../lib/legacyMessag
 import { clients, broadcastToAll, getOnlineUsers, broadcastUserCount, broadcastOnlineUsers, sendToUser, sendToRoom, notifyUnread } from './hub';
 import { callService } from '../services/callService';
 import { blockService } from '../services/blockService';
+import { sendPushToUser } from '../routes/pushRoutes';
 import { realtimeStateService } from '../services/realtimeStateService';
 
 // In-memory stores for realtime-only features (move to a database next).
@@ -273,6 +274,15 @@ wss.on('connection', (ws, req) => {
         isForwarded: message.isForwarded || false,
       }, hiddenUserIds);
       notifyUnread(message.roomId, senderId, senderName, hiddenUserIds);
+
+      // Direct messages also notify the recipient's devices if they're offline.
+      if (message.targetId && ![...clients.values()].some((c) => c.id === message.targetId)) {
+        sendPushToUser(message.targetId, {
+          title: senderName,
+          body: (message.content || 'New message').slice(0, 140),
+          url: '/',
+        }).catch(() => {});
+      }
     } else if (message.type === 'read_receipt') {
       const client = clients.get(clientId);
       if (!client) return;

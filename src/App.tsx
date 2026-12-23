@@ -153,56 +153,65 @@ function App() {
   const [pushSubscribed, setPushSubscribed] = useState(false);
 
   useEffect(() => {
-    // Push is not wired end-to-end yet: there is no /api/push/subscribe route on
-    // the backend and no public/sw.js. Keep it opt-in so it fails loudly in
-    // development instead of silently in the console.
-    if (import.meta.env.VITE_ENABLE_PUSH !== 'true') return;
     if ('Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window) {
       setPushSupported(true);
-      Notification.requestPermission();
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('Service worker registration failed:', err));
+      if (Notification.permission === 'default') Notification.requestPermission();
     }
   }, []);
 
   const subscribePush = useCallback(async () => {
     if (!pushSupported) return;
     try {
+      const keyRes = await fetch(`${API_BASE_URL}/api/push/public-key`);
+      const { publicKey } = await keyRes.json();
+      if (!publicKey) return;
+
       const reg = await navigator.serviceWorker.ready;
       let sub = await reg.pushManager.getSubscription();
       if (!sub) {
         sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array('BEl62iUYgUivx5kvq3ThGSWGMk2H5VfRZoOyYI1U7quAnxLkKBE1E2Wz7sJFxGmKGoSjFcCzPJjYHqD8J5vQlGQ'),
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
         });
       }
       setPushSubscribed(true);
       await fetch(`${API_BASE_URL}/api/push/subscribe`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscription: sub.toJSON(), userId: currentUserId || currentUser }),
+        body: JSON.stringify({ subscription: sub.toJSON() }),
       });
     } catch (err) {
       console.error('Push subscribe error:', err);
     }
-  }, [pushSupported, currentUserId, currentUser]);
+  }, [pushSupported]);
 
   const unsubscribePush = useCallback(async () => {
     try {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
       if (sub) {
-        await sub.unsubscribe();
         await fetch(`${API_BASE_URL}/api/push/unsubscribe`, {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: currentUserId || currentUser }),
+          body: JSON.stringify({ endpoint: sub.endpoint }),
         });
+        await sub.unsubscribe();
       }
       setPushSubscribed(false);
     } catch (err) {
       console.error('Push unsubscribe error:', err);
     }
-  }, [currentUserId, currentUser]);
+  }, []);
+
+  // Subscribe once we know the user is signed in and permission is granted.
+  useEffect(() => {
+    if (pushSupported && currentUserEmail && Notification.permission === 'granted') {
+      subscribePush();
+    }
+  }, [pushSupported, currentUserEmail, subscribePush]);
 
   // New features state
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
@@ -375,6 +384,7 @@ function App() {
         roomId: activeRoomId,
         msgType: msgType,
         mediaUrl: mediaUrl,
+        targetId: activeChatUserId || undefined,
         replyTo: replyToMsg ? {
           id: replyToMsg.id,
           content: replyToMsg.content,

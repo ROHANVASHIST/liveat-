@@ -35,6 +35,7 @@ import {
   setHubServer,
 } from './ws/hub';
 import securityRoutes from './routes/securityRoutes';
+import pushRoutes from './routes/pushRoutes';
 import authRoutes from './routes/authRoutes';
 import featureRoutes from './routes/featureRoutes';
 import communityRoutes from './routes/communityRoutes';
@@ -76,6 +77,7 @@ app.use(rateLimiter);
 
 // Security routes (MFA, Passkeys, Session Management)
 app.use('/api/security', securityRoutes);
+app.use('/api/push', pushRoutes);
 
 // Raw body parser for voice uploads (must be before regular body parsers)
 app.use('/api/upload/voice', express.raw({ type: 'audio/webm', limit: '10mb' }));
